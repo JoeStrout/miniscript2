@@ -87,6 +87,9 @@ void ParserStorage::Init(String source,String fileName) {
 	FileName = fileName;
 	Error = Value::Null;
 	_needMoreInput = Boolean(false);
+	// Clear any token left over from a previous parse, so the first
+	// Advance doesn't treat this source as continuing that one's last line.
+	_current = Token(TokenType::END_OF_INPUT, "", 0, 0);
 	Advance();  // Prime the pump with the first token
 }
 Boolean ParserStorage::NeedMoreInput() {

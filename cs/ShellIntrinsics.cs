@@ -26,6 +26,7 @@ using System.Collections.Generic;
 // CPP: #include "DateTimeUtils.g.h"
 // CPP: #include "keyboard.h"
 // CPP: #include "IOHelper.g.h"
+// CPP: #include "unicodeUtil.h"
 // CPP: #include <cstdlib>
 // CPP: #include <cstring>
 // CPP: #include <cstdio>
@@ -1061,14 +1062,35 @@ public static class ShellIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
-	// Read up to `byteCount` bytes (or all remaining if < 0). Returns string.
-	private static String ReadFromFile(Value handleVal, Int32 byteCount) {
+	//*** BEGIN CS_ONLY ***
+	// Expected length of a UTF-8 sequence, given its first byte.  Continuation
+	// bytes and invalid lead bytes count as 1 (each decodes to one U+FFFD).
+	// (C++ uses UTF8SequenceLength in unicodeUtil.h.)
+	private static Int32 Utf8SeqLen(Int32 b) {
+		if (b < 0xC0) return 1;
+		if (b < 0xE0) return 2;
+		if (b < 0xF0) return 3;
+		if (b < 0xF8) return 4;
+		return 1;
+	}
+	//*** END CS_ONLY ***
+
+	// Read up to `charCount` characters (Unicode code points), or all remaining
+	// if < 0.  Returns string; invalid UTF-8 becomes U+FFFD.
+	//
+	// Strategy: first read charCount bytes, which is exactly right for ASCII.
+	// Count the characters begun in that (every byte that is not a UTF-8
+	// continuation byte), then read one byte per still-missing character, and
+	// repeat.  Each round can't overshoot, since every character is at least
+	// one byte.  Finally, if the last character was cut off, read just its
+	// remaining continuation bytes.
+	private static String ReadFromFile(Value handleVal, Int32 charCount) {
 		if (!handleVal.IsHandle()) return "";
 		//*** BEGIN CS_ONLY ***
 		CsFileHandle h = GetCsFileHandle(handleVal);
 		if (h == null || h.Stream == null) return "";
-		if (byteCount == 0) return "";
-		if (byteCount < 0) {
+		if (charCount == 0) return "";
+		if (charCount < 0) {
 			// Read all remaining bytes.
 			Int64 remaining = h.Stream.Length - h.Stream.Position;
 			if (remaining <= 0) return "";
@@ -1076,23 +1098,75 @@ public static class ShellIntrinsics {
 			h.Stream.Read(all, 0, (Int32)remaining);
 			return System.Text.Encoding.UTF8.GetString(all);
 		}
-		byte[] buf = new byte[byteCount];
-		Int32 n = h.Stream.Read(buf, 0, byteCount);
-		return n > 0 ? System.Text.Encoding.UTF8.GetString(buf, 0, n) : "";
+		Int64 avail = h.Stream.Length - h.Stream.Position;
+		if (avail <= 0) return "";
+		// Room for the first round plus a cut-off character's last 3 bytes.
+		byte[] buf = new byte[(avail < charCount ? (Int32)avail : charCount) + 3];
+		Int32 len = 0, chars = 0;
+		while (chars < charCount) {
+			Int32 want = charCount - chars;
+			if (len + want + 3 > buf.Length) {
+				Array.Resize(ref buf, Math.Max(buf.Length * 2, len + want + 3));
+			}
+			Int32 n = h.Stream.Read(buf, len, want);
+			if (n <= 0) break;
+			for (Int32 i = len; i < len + n; i++) {
+				if ((buf[i] & 0xC0) != 0x80) chars++;
+			}
+			len += n;
+		}
+		if (len > 0) {
+			Int32 lead = len - 1;
+			while (lead > 0 && (buf[lead] & 0xC0) == 0x80) lead--;
+			for (Int32 missing = Utf8SeqLen(buf[lead]) - (len - lead); missing > 0; missing--) {
+				Int32 b = h.Stream.ReadByte();
+				if (b < 0) break;
+				if ((b & 0xC0) != 0x80) {	// not part of this character; put it back
+					h.Stream.Seek(-1, System.IO.SeekOrigin.Current);
+					break;
+				}
+				buf[len++] = (byte)b;
+			}
+		}
+		return System.Text.Encoding.UTF8.GetString(buf, 0, len);
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
 		CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
 		if (!h || !h->f) return String("");
-		if (byteCount == 0) return String("");
+		if (charCount == 0) return String("");
 		std::string result;
 		char buf[4096];
-		long toRead = byteCount;
-		while (!feof(h->f) && toRead != 0) {
-			size_t n = fread(buf, 1, (toRead > 0 && toRead < 4096) ? (size_t)toRead : 4096, h->f);
-			if (n == 0) break;
-			result.append(buf, n);
-			if (toRead > 0) toRead -= (long)n;
+		if (charCount < 0) {
+			while (!feof(h->f)) {
+				size_t n = fread(buf, 1, sizeof(buf), h->f);
+				if (n == 0) break;
+				result.append(buf, n);
+			}
+		} else {
+			Int32 chars = 0;
+			while (chars < charCount) {
+				size_t want = (size_t)(charCount - chars);
+				if (want > sizeof(buf)) want = sizeof(buf);
+				size_t n = fread(buf, 1, want, h->f);
+				if (n == 0) break;
+				chars += UTF8CharacterCount((const unsigned char*)buf, (int)n);
+				result.append(buf, n);
+			}
+			if (!result.empty()) {
+				unsigned char* start = (unsigned char*)&result[0];
+				unsigned char* end = start + result.size();
+				unsigned char* lead = end;
+				BackupUTF8(&lead, start, 1);
+				Int32 missing = UTF8SequenceLength(*lead) - (Int32)(end - lead);
+				for (; missing > 0; missing--) {
+					int c = fgetc(h->f);
+					if (c == EOF) break;
+					if (!IsUTF8IntraChar((unsigned char)c)) { ungetc(c, h->f); break; }	// put it back
+					result.push_back((char)c);
+				}
+			}
 		}
+		UTF8Sanitize(result);
 		return String(result.data(), result.size());
 		*** END CPP_ONLY ***/
 	}
@@ -1109,21 +1183,31 @@ public static class ShellIntrinsics {
 		while ((b = h.Stream.ReadByte()) != -1) {
 			anyRead = true;
 			if (b == '\n') break;
-			if (b != '\r') lineBytes.Add((byte)b);
+			lineBytes.Add((byte)b);
 		}
 		if (!anyRead) return Value.Null;
+		if (lineBytes.Count > 0 && lineBytes[lineBytes.Count - 1] == '\r') lineBytes.RemoveAt(lineBytes.Count - 1);
 		return Value.make_string(System.Text.Encoding.UTF8.GetString(lineBytes.ToArray()));
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
 		CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
 		if (!h || !h->f) return Value::null;
+		// fgets stops at a line break or a full buffer, so keep reading
+		// chunks until we see the '\n' (or hit EOF); lines can be any length.
+		std::string line;
 		char buf[4096];
-		char* s = fgets(buf, sizeof(buf), h->f);
-		if (!s) return Value::null;
-		Int32 len = (Int32)strlen(buf);
-		if (len > 0 && buf[len-1] == '\n') len--;
-		if (len > 0 && buf[len-1] == '\r') len--;
-		return Value::make_string(String(buf, len));
+		bool anyRead = false, gotNewline = false;
+		while (fgets(buf, sizeof(buf), h->f)) {
+			anyRead = true;
+			size_t len = strlen(buf);
+			if (len > 0 && buf[len-1] == '\n') { len--; gotNewline = true; }
+			line.append(buf, len);
+			if (gotNewline) break;
+		}
+		if (!anyRead) return Value::null;
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		UTF8Sanitize(line);
+		return Value::make_string(String(line.data(), line.size()));
 		*** END CPP_ONLY ***/
 	}
 
@@ -2048,7 +2132,7 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
-		f.AddParam("byteCount", new Value(-1.0));
+		f.AddParam("codePointCount", new Value(-1.0));
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value self = ctx.GetArg(0);
 			Value hv = Value.Null;

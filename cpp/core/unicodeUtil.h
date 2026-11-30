@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <string>
 
 // This file is part of Layer 0 (foundation utilities)
 #define CORE_LAYER_0
@@ -25,6 +26,23 @@ static inline bool IsUTF8IntraChar(const unsigned char charByte)
 {
     // It's an intra-char character if its high 2 bits are set to 10.
     return 0x80 == (charByte & 0xC0);
+}
+
+// UTF8SequenceLength
+//
+// Return how many bytes a UTF-8 character should occupy, judging only by
+// its first byte.  An intra-character byte or invalid lead byte counts as 1
+// (each such byte decodes to one U+FFFD).
+//
+// Gets: leadByte -- first byte of the character
+// Returns: expected character length in bytes (1-4)
+static inline int UTF8SequenceLength(const unsigned char leadByte)
+{
+    if (leadByte < 0xC0) return 1;
+    if (leadByte < 0xE0) return 2;
+    if (leadByte < 0xF0) return 3;
+    if (leadByte < 0xF8) return 4;
+    return 1;
 }
 
 // AdvanceUTF8
@@ -109,6 +127,17 @@ int UTF8ByteIndexToCharIndex(const unsigned char *utf8String, int byteIndex, int
 //       maxBytes -- maximum number of bytes in the string
 // Returns: byte index, or -1 if charIndex is invalid
 int UTF8CharIndexToByteIndex(const unsigned char *utf8String, int charIndex, int maxBytes);
+
+// UTF8Sanitize
+//
+// Replace any invalid UTF-8 in the given byte string with U+FFFD, one per
+// maximal invalid subsequence (the same policy .NET uses).  Rejects
+// overlong forms, surrogates, and code points past U+10FFFF.  Valid input
+// (the common case) is only scanned, not copied.
+//
+// Gets: bytes -- string of bytes to check, modified in place if needed
+// Returns: true if the input was already valid, false if it was repaired
+bool UTF8Sanitize(std::string& bytes);
 
 // Various case-conversion utilities
 

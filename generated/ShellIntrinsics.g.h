@@ -187,8 +187,15 @@ class ShellIntrinsics {
 
 	private: static Int32 WriteToFile(Value handleVal, String data);
 
-	// Read up to `byteCount` bytes (or all remaining if < 0). Returns string.
-	private: static String ReadFromFile(Value handleVal, Int32 byteCount);
+	// Read up to `charCount` characters (Unicode code points), or all remaining
+	// if < 0.  Returns string; invalid UTF-8 becomes U+FFFD.
+	// Strategy: first read charCount bytes, which is exactly right for ASCII.
+	// Count the characters begun in that (every byte that is not a UTF-8
+	// continuation byte), then read one byte per still-missing character, and
+	// repeat.  Each round can't overshoot, since every character is at least
+	// one byte.  Finally, if the last character was cut off, read just its
+	// remaining continuation bytes.
+	private: static String ReadFromFile(Value handleVal, Int32 charCount);
 
 	// Read the next line (stripped of trailing \n/\r\n). Returns Value.Null at EOF.
 	private: static Value ReadLineFromFile(Value handleVal);

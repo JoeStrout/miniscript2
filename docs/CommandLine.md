@@ -300,7 +300,7 @@ A `FileHandle` has these methods:
 |---|---|
 | `write(data)` | Write a string to the file. |
 | `writeLine(data)` | Write a string, followed by a line break. |
-| `read(byteCount=-1)` | Read up to `byteCount` bytes as a string; with no argument, read to the end of the file. |
+| `read(codePointCount=-1)` | Read up to `codePointCount` characters (Unicode code points) as a string; with no argument, read to the end of the file.  Never splits a character.  Since UTF-8 characters vary in size, `position` may advance by more than `codePointCount`.  (To read raw bytes, use `RawData`.) |
 | `readLine` | Read the next line, without its line break. |
 | `atEnd` | Return 1 if the read position is at the end of the file. |
 | `position` | Return the current read/write position, in bytes from the start.  You can also assign to it: `f.position = 0`. |

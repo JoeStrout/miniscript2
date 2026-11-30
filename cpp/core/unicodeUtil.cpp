@@ -427,6 +427,58 @@ int UTF8CharacterCount(const unsigned char *utf8String, int byteCount)
     return charCount;
 }
 
+// UTF8CheckSequence (internal helper for UTF8Sanitize)
+//
+// Check the UTF-8 sequence starting at s[i].  Returns its length if valid;
+// otherwise returns 0 and sets *bad to the length of the maximal invalid
+// subpart, which becomes a single U+FFFD.
+static int UTF8CheckSequence(const unsigned char* s, size_t i, size_t len, int* bad)
+{
+	unsigned char c = s[i];
+	if (c < 0x80) return 1;
+	int need;
+	unsigned char lo = 0x80, hi = 0xBF;		// allowed range of the second byte
+	if (c >= 0xC2 && c <= 0xDF) need = 1;
+	else if (c == 0xE0) { need = 2; lo = 0xA0; }	// no overlongs
+	else if (c == 0xED) { need = 2; hi = 0x9F; }	// no surrogates
+	else if (c >= 0xE1 && c <= 0xEF) need = 2;
+	else if (c == 0xF0) { need = 3; lo = 0x90; }	// no overlongs
+	else if (c == 0xF4) { need = 3; hi = 0x8F; }	// nothing past U+10FFFF
+	else if (c >= 0xF1 && c <= 0xF3) need = 3;
+	else { *bad = 1; return 0; }
+	size_t j = i + 1;
+	for (int k = 0; k < need; k++, j++) {
+		if (j >= len || s[j] < lo || s[j] > hi) { *bad = (int)(j - i); return 0; }
+		lo = 0x80; hi = 0xBF;
+	}
+	return need + 1;
+}
+
+// UTF8Sanitize
+//
+// Replace any invalid UTF-8 in the given byte string with U+FFFD.
+bool UTF8Sanitize(std::string& bytes)
+{
+	const unsigned char* s = (const unsigned char*)bytes.data();
+	size_t len = bytes.size(), i = 0;
+	int bad = 0;
+	while (i < len) {
+		if (s[i] < 0x80) { i++; continue; }
+		int n = UTF8CheckSequence(s, i, len, &bad);
+		if (n == 0) break;
+		i += n;
+	}
+	if (i >= len) return true;
+	std::string fixed(bytes, 0, i);
+	while (i < len) {
+		int n = UTF8CheckSequence(s, i, len, &bad);
+		if (n > 0) { fixed.append((const char*)s + i, n); i += n; }
+		else { fixed.append("\xEF\xBF\xBD"); i += bad; }
+	}
+	bytes.swap(fixed);
+	return false;
+}
+
 // UTF8ByteIndexToCharIndex
 //
 // Convert a byte index within a UTF-8 string to a character index.

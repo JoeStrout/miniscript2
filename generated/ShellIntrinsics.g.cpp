@@ -21,6 +21,7 @@
 #include "DateTimeUtils.g.h"
 #include "keyboard.h"
 #include "IOHelper.g.h"
+#include "unicodeUtil.h"
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
@@ -637,33 +638,66 @@ Int32 ShellIntrinsics::WriteToFile(Value handleVal,String data) {
 	if (!h || !h->f) return 0;
 	return (Int32)fwrite(data.c_str(), 1, data.LengthB(), h->f);	// byte count, to match C# UTF-8 encoding
 }
-String ShellIntrinsics::ReadFromFile(Value handleVal,Int32 byteCount) {
+String ShellIntrinsics::ReadFromFile(Value handleVal,Int32 charCount) {
 	if (!handleVal.IsHandle()) return "";
 	CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
 	if (!h || !h->f) return String("");
-	if (byteCount == 0) return String("");
+	if (charCount == 0) return String("");
 	std::string result;
 	char buf[4096];
-	long toRead = byteCount;
-	while (!feof(h->f) && toRead != 0) {
-		size_t n = fread(buf, 1, (toRead > 0 && toRead < 4096) ? (size_t)toRead : 4096, h->f);
-		if (n == 0) break;
-		result.append(buf, n);
-		if (toRead > 0) toRead -= (long)n;
+	if (charCount < 0) {
+		while (!feof(h->f)) {
+			size_t n = fread(buf, 1, sizeof(buf), h->f);
+			if (n == 0) break;
+			result.append(buf, n);
+		}
+	} else {
+		Int32 chars = 0;
+		while (chars < charCount) {
+			size_t want = (size_t)(charCount - chars);
+			if (want > sizeof(buf)) want = sizeof(buf);
+			size_t n = fread(buf, 1, want, h->f);
+			if (n == 0) break;
+			chars += UTF8CharacterCount((const unsigned char*)buf, (int)n);
+			result.append(buf, n);
+		}
+		if (!result.empty()) {
+			unsigned char* start = (unsigned char*)&result[0];
+			unsigned char* end = start + result.size();
+			unsigned char* lead = end;
+			BackupUTF8(&lead, start, 1);
+			Int32 missing = UTF8SequenceLength(*lead) - (Int32)(end - lead);
+			for (; missing > 0; missing--) {
+				int c = fgetc(h->f);
+				if (c == EOF) break;
+				if (!IsUTF8IntraChar((unsigned char)c)) { ungetc(c, h->f); break; }	// put it back
+				result.push_back((char)c);
+			}
+		}
 	}
+	UTF8Sanitize(result);
 	return String(result.data(), result.size());
 }
 Value ShellIntrinsics::ReadLineFromFile(Value handleVal) {
 	if (!handleVal.IsHandle()) return Value::Null;
 	CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
 	if (!h || !h->f) return Value::null;
+	// fgets stops at a line break or a full buffer, so keep reading
+	// chunks until we see the '\n' (or hit EOF); lines can be any length.
+	std::string line;
 	char buf[4096];
-	char* s = fgets(buf, sizeof(buf), h->f);
-	if (!s) return Value::null;
-	Int32 len = (Int32)strlen(buf);
-	if (len > 0 && buf[len-1] == '\n') len--;
-	if (len > 0 && buf[len-1] == '\r') len--;
-	return Value::make_string(String(buf, len));
+	bool anyRead = false, gotNewline = false;
+	while (fgets(buf, sizeof(buf), h->f)) {
+		anyRead = true;
+		size_t len = strlen(buf);
+		if (len > 0 && buf[len-1] == '\n') { len--; gotNewline = true; }
+		line.append(buf, len);
+		if (gotNewline) break;
+	}
+	if (!anyRead) return Value::null;
+	if (!line.empty() && line.back() == '\r') line.pop_back();
+	UTF8Sanitize(line);
+	return Value::make_string(String(line.data(), line.size()));
 }
 Int32 ShellIntrinsics::GetFilePosition(Value handleVal) {
 	if (!handleVal.IsHandle()) return -1;
@@ -1392,7 +1426,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	f = Intrinsic::Create("");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
-	f.AddParam("byteCount", Value(-1.0));
+	f.AddParam("codePointCount", Value(-1.0));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
 		Value hv = Value::Null;

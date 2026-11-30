@@ -166,6 +166,11 @@ class UnitTests {
 	private: static Boolean CheckRunFunctionFails(String source, String funcName);
 
 	public: static Boolean TestRunFunctionCantWait();
+
+	// A host may call a script function after @main has returned (callStackTop
+	// is 0 then).  The callee must still run as a function, with its own locals,
+	// and not in @main's slot, where locals == globals.  Issue #52.
+	public: static Boolean TestRunFunctionAfterMain();
 	private: static Boolean _pushCallIntrinsicsMade;
 
 	// ── Calling a function value from an intrinsic, asynchronously (PushCall) ──

@@ -1695,6 +1695,36 @@ Boolean UnitTests::TestRunFunctionCantWait() {
 	if (!ok) IOHelper::Print("TestRunFunctionCantWait FAILED");
 	return ok;
 }
+Boolean UnitTests::TestRunFunctionAfterMain() {
+	Boolean ok = Boolean(true);
+	String source = "setLocal = function\n\tlocals.q = 7\n\treturn locals\nend function\n";
+	source += "makeGetter = function\n\ty = 10\n\tgetY = function\n\t\treturn y\n\tend function\n\treturn @getY\nend function\n";
+	Interpreter interp =  Interpreter::New(source);
+	interp.RunUntilDone(10, Boolean(false));
+	ok = Assert(!interp.vm().IsRunning(), "fixture should have run to completion") && ok;
+
+	List<Value> args =  List<Value>::New();
+	Value r = interp.RunFunction(interp.GetGlobalValue("setLocal"), args);
+	String s = r.ToString(nullptr);
+	ok = Assert(s == "{\"q\": 7}",
+		StringUtils::Format("RunFunction(@setLocal) after @main should give its locals (q: 7), got {0}", s)) && ok;
+	ok = Assert(interp.GetGlobalValue("q").IsNull(),
+		"RunFunction(@setLocal) after @main should not set global q") && ok;
+
+	// A closure made inside the callee captures the callee's locals, not globals.
+	Value getter = interp.RunFunction(interp.GetGlobalValue("makeGetter"), args);
+	ok = Assert(interp.GetGlobalValue("y").IsNull(),
+		"RunFunction(@makeGetter) after @main should not set global y") && ok;
+	r = interp.RunFunction(getter, args);
+	ok = Assert(r == Value(10),
+		StringUtils::Format("closure from makeGetter should give 10, got {0}", r.ToString(nullptr))) && ok;
+
+	ok = Assert(interp.vm().Error().IsNull(), "RunFunction after @main should not error") && ok;
+	ok = Assert(!interp.vm().IsRunning(), "RunFunction after @main should leave the VM stopped") && ok;
+
+	if (!ok) IOHelper::Print("TestRunFunctionAfterMain FAILED");
+	return ok;
+}
 Boolean UnitTests::_pushCallIntrinsicsMade = Boolean(false);
 void UnitTests::MakePushCallTestIntrinsics() {
 	if (_pushCallIntrinsicsMade) return;
@@ -2166,6 +2196,7 @@ Boolean UnitTests::RunAll() {
 	&& TestGlobalsSwitch()
 		&& TestRunFunction()
 		&& TestRunFunctionCantWait()
+		&& TestRunFunctionAfterMain()
 		&& TestPushCall()
 		&& TestGetVar()
 		&& TestSpilledLocals()

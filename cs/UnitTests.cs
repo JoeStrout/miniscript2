@@ -1836,6 +1836,40 @@ public static class UnitTests {
 		return ok;
 	}
 
+	// A host may call a script function after @main has returned (callStackTop
+	// is 0 then).  The callee must still run as a function, with its own locals,
+	// and not in @main's slot, where locals == globals.  Issue #52.
+	public static Boolean TestRunFunctionAfterMain() {
+		Boolean ok = true;
+		String source = "setLocal = function\n\tlocals.q = 7\n\treturn locals\nend function\n";
+		source += "makeGetter = function\n\ty = 10\n\tgetY = function\n\t\treturn y\n\tend function\n\treturn @getY\nend function\n";
+		Interpreter interp = new Interpreter(source);
+		interp.RunUntilDone(10, false);
+		ok = Assert(!interp.vm.IsRunning, "fixture should have run to completion") && ok;
+
+		List<Value> args = new List<Value>();
+		Value r = interp.RunFunction(interp.GetGlobalValue("setLocal"), args);
+		String s = r.ToString(null);
+		ok = Assert(s == "{\"q\": 7}",
+			StringUtils.Format("RunFunction(@setLocal) after @main should give its locals (q: 7), got {0}", s)) && ok;
+		ok = Assert(interp.GetGlobalValue("q").IsNull(),
+			"RunFunction(@setLocal) after @main should not set global q") && ok;
+
+		// A closure made inside the callee captures the callee's locals, not globals.
+		Value getter = interp.RunFunction(interp.GetGlobalValue("makeGetter"), args);
+		ok = Assert(interp.GetGlobalValue("y").IsNull(),
+			"RunFunction(@makeGetter) after @main should not set global y") && ok;
+		r = interp.RunFunction(getter, args);
+		ok = Assert(r == new Value(10),
+			StringUtils.Format("closure from makeGetter should give 10, got {0}", r.ToString(null))) && ok;
+
+		ok = Assert(interp.vm.Error.IsNull(), "RunFunction after @main should not error") && ok;
+		ok = Assert(!interp.vm.IsRunning, "RunFunction after @main should leave the VM stopped") && ok;
+
+		if (!ok) IOHelper.Print("TestRunFunctionAfterMain FAILED");
+		return ok;
+	}
+
 	// ── Calling a function value from an intrinsic, asynchronously (PushCall) ──
 	// Issue #34.  These test-only intrinsics are registered once, globally (as
 	// all intrinsics are), under names no script would use.
@@ -2362,6 +2396,7 @@ public static class UnitTests {
 		&& TestGlobalsSwitch()
 			&& TestRunFunction()
 			&& TestRunFunctionCantWait()
+			&& TestRunFunctionAfterMain()
 			&& TestPushCall()
 			&& TestGetVar()
 			&& TestSpilledLocals()

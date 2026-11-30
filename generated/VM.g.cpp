@@ -477,7 +477,9 @@ Value VMStorage::RunFunction(Value funcRef,List<Value> args) {
 	Int32 safeTop = BaseIndex + (!IsNull(CurrentFunction) ? CurrentFunction.MaxRegs() : 0);
 	Int32 calleeBase = _nativeFrameTop > safeTop ? _nativeFrameTop : safeTop;
 	if (!EnsureFrame(calleeBase, callee.MaxRegs())) return Value::Null;
-	if (callStackTop >= callStack.Count() && !GrowCallStack()) return Value::Null;
+	// (The push slot is at least 1, allowing for the phantom @main frame below.)
+	Int32 pushSlot = callStackTop < 1 ? 1 : callStackTop;
+	if (pushSlot >= callStack.Count() && !GrowCallStack()) return Value::Null;
 
 	// Set up the callee frame, writing each register exactly once (mirrors
 	// ProcessArguments + SetupCallFrame).  r0 is the return register; the
@@ -587,6 +589,13 @@ Value VMStorage::RunFunction(Value funcRef,List<Value> args) {
 	// instance execution state to the callee.  The pushed CallInfo records the
 	// outer state and uses CopyResultToReg = -1, so RETURN restores us without
 	// writing a result into any outer register (we read ManualCallResult).
+	// If @main has already returned, callStackTop is 0; pushing there would
+	// put the callee in @main's slot, where it would run as top-level code
+	// (locals == globals, no shadowing checks).  So stand in a phantom @main
+	// frame underneath it -- the same shape as calling in while @main is
+	// paused at a yield.  callStackTop is restored from savedCallStackTop
+	// below.  Issue #52.
+	callStackTop = pushSlot;
 	callStack[callStackTop] = CallInfo(savedPC, savedBase, savedFunc, -1, funcRef.OuterVars());
 	callStackTop++;
 	Int32 runDepth = callStackTop;

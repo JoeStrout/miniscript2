@@ -412,7 +412,7 @@ public class Interpreter {
 		vm.yielding = false;
 		while (vm.IsRunning) {
 			if (vm.ElapsedTime() - startTime > timeLimit) break;	// time's up for now
-			vm.Run(RunBatchSize);	// run in batches so we can check the time
+			vm.Run(0, TimeLeft(startTime, timeLimit));
 			if (!vm.Error.IsNull()) {
 				// (No collection here; the script is over anyway.)
 				Error = vm.Error;
@@ -428,11 +428,15 @@ public class Interpreter {
 		GCManager.MaybeCollect(false);
 	}
 
-	// Instructions per vm.Run call within a time slice.  The VM stops at a
-	// yield regardless, so this only bounds how far a slice can overrun its
-	// time limit; it is large so that the per-call overhead (including the
-	// clock read) is negligible.
-	private const UInt32 RunBatchSize = 100000;
+	// What remains of a time slice that began at startTime (by vm.ElapsedTime)
+	// and may last timeLimit seconds, for vm.Run's time limit.  vm.Run reads a
+	// time limit of 0 as none, so this never returns less than a microsecond:
+	// a slice that is already used up still runs a little, as it always has.
+	private double TimeLeft(double startTime, double timeLimit) {
+		double left = timeLimit - (vm.ElapsedTime() - startTime);
+		if (left < 0.000001) left = 0.000001;
+		return left;
+	}
 
 	// 
 	// Run one step (small batch) of the virtual machine.  This method is not
@@ -559,7 +563,7 @@ public class Interpreter {
 		vm.yielding = false;
 		while (vm.IsRunning && !vm.yielding) {
 			if (vm.ElapsedTime() - startTime > timeLimit) break;	// time's up for now
-			vm.Run(RunBatchSize);
+			vm.Run(0, TimeLeft(startTime, timeLimit));
 			if (!vm.Error.IsNull()) {
 				Error = vm.Error;
 				ReportError(Error);

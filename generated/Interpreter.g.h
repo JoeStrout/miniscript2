@@ -232,12 +232,12 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// <param name="timeLimit">maximum amount of time to run before returning, in seconds</param>
 	// <param name="returnEarly">if true, return as soon as the VM yields</param>
 	public: void RunUntilDone(double timeLimit=60, bool returnEarly=Boolean(true));
-	private: static const UInt32 RunBatchSize;
 
-	// Instructions per vm.Run call within a time slice.  The VM stops at a
-	// yield regardless, so this only bounds how far a slice can overrun its
-	// time limit; it is large so that the per-call overhead (including the
-	// clock read) is negligible.
+	// What remains of a time slice that began at startTime (by vm.ElapsedTime)
+	// and may last timeLimit seconds, for vm.Run's time limit.  vm.Run reads a
+	// time limit of 0 as none, so this never returns less than a microsecond:
+	// a slice that is already used up still runs a little, as it always has.
+	private: double TimeLeft(double startTime, double timeLimit);
 
 	// 
 	// Run one step (small batch) of the virtual machine.  This method is not
@@ -568,12 +568,12 @@ struct Interpreter {
 	// <param name="timeLimit">maximum amount of time to run before returning, in seconds</param>
 	// <param name="returnEarly">if true, return as soon as the VM yields</param>
 	public: inline void RunUntilDone(double timeLimit=60, bool returnEarly=Boolean(true));
-	private: UInt32 RunBatchSize();
 
-	// Instructions per vm.Run call within a time slice.  The VM stops at a
-	// yield regardless, so this only bounds how far a slice can overrun its
-	// time limit; it is large so that the per-call overhead (including the
-	// clock read) is negligible.
+	// What remains of a time slice that began at startTime (by vm.ElapsedTime)
+	// and may last timeLimit seconds, for vm.Run's time limit.  vm.Run reads a
+	// time limit of 0 as none, so this never returns less than a microsecond:
+	// a slice that is already used up still runs a little, as it always has.
+	private: inline double TimeLeft(double startTime, double timeLimit);
 
 	// 
 	// Run one step (small batch) of the virtual machine.  This method is not
@@ -710,7 +710,7 @@ inline void Interpreter::Compile() { return get()->Compile(); }
 inline Value Interpreter::RunFunction(Value funcRef,List<Value> args) { return get()->RunFunction(funcRef, args); }
 inline void Interpreter::Restart() { return get()->Restart(); }
 inline void Interpreter::RunUntilDone(double timeLimit,bool returnEarly) { return get()->RunUntilDone(timeLimit, returnEarly); }
-inline UInt32 Interpreter::RunBatchSize() { return get()->RunBatchSize; }
+inline double Interpreter::TimeLeft(double startTime,double timeLimit) { return get()->TimeLeft(startTime, timeLimit); }
 inline void Interpreter::Step() { return get()->Step(); }
 inline void Interpreter::REPL(String sourceLine,double timeLimit) { return get()->REPL(sourceLine, timeLimit); }
 inline void Interpreter::ContinueREPL(double timeLimit) { return get()->ContinueREPL(timeLimit); }

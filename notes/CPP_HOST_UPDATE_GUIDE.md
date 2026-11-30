@@ -133,6 +133,18 @@ vm.Run(slice);
 budgetLeft -= vm.CyclesExecuted() - before;
 ```
 
+### Time-limited slices: `Run(maxCycles, maxSeconds)`
+
+`vm.Run` takes an optional time limit as its second argument: `vm.Run(0, 0.005)`
+runs for about 5 ms, however the script spends them, whether on plain
+instructions or inside expensive intrinsics such as `sort`.  The VM reads the
+clock after each intrinsic call and every few thousand instructions, and stops
+at the next instruction boundary, so it overruns only by one intrinsic call at
+most.  `maxCycles` still applies (0 means no instruction limit).  Without a time
+limit (`maxSeconds` of 0, the default), `Run` reads no clock and behaves as
+before.  `Interpreter::RunUntilDone` now uses this for its `timeLimit`, so a
+host that calls it once per frame no longer needs its own batching.
+
 ### Host metadata
 
 Set your host identity before the first use of the `version` intrinsic, as in

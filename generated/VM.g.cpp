@@ -16,6 +16,9 @@
 #include "Interpreter.g.h"
 #include "cstr_arena.h"
 #include <chrono>
+#ifdef __APPLE__
+#include <mach/mach_time.h>
+#endif
 
 namespace MiniScript {
 
@@ -120,8 +123,17 @@ Value VMStorage::IntrinsicsMap() {
 	return _intrinsicsMap;
 }
 double VMStorage::ElapsedTime() {
+	#ifdef __APPLE__
+	static double secondsPerTick = [] {
+		mach_timebase_info_data_t tb;
+		mach_timebase_info(&tb);
+		return (double)tb.numer / tb.denom * 1e-9;
+	}();
+	return (double)(mach_absolute_time() - _startTicks) * secondsPerTick;
+	#else
 	auto now = std::chrono::steady_clock::now();
 	return std::chrono::duration<double>(now - _startTime).count();
+	#endif
 }
 	thread_local VM VMStorage::_activeVM;
 VM VMStorage::ActiveVM() {
@@ -631,7 +643,7 @@ Value VMStorage::RunFunction(Value funcRef,List<Value> args) {
 	_runFunctionDepth++;
 	yielding = Boolean(false);
 	while (_hasPendingManualCall && IsRunning) {
-		RunInner(0);
+		RunInner(0, 0);
 		if (yielding && IsRunning) {
 			RaiseRuntimeError("can't yield inside a synchronous callback (RunFunction)");
 			// Attach the stack trace now, at the yield point; RunInner has
@@ -735,6 +747,9 @@ void VMStorage::Reset(List<FuncDef> allFunctions,Globals globals) {
 
 	// Start the run timer (e.g. for the `time` intrinsic)
 	_startTime = std::chrono::steady_clock::now();
+	#ifdef __APPLE__
+	_startTicks = mach_absolute_time();
+	#endif
 
 	if (DebugMode) {
 		IOHelper::Print(StringUtils::Format("VM Reset: Executing {0}", mainFunc.Name()));
@@ -1111,11 +1126,14 @@ Value VMStorage::Execute(FuncDef entry,UInt32 maxCycles) {
 	Reset(singleFunc);
 	return Run(maxCycles);
 }
-Value VMStorage::Run(UInt32 maxCycles) {
+Value VMStorage::Run(UInt32 maxCycles,double maxSeconds) {
 	VM _this(std::static_pointer_cast<VMStorage>(shared_from_this()));
 	if (!IsRunning || !CurrentFunction) {
 		return Value::Null;
 	}
+	// (The deadline starts now, so it covers a pending continuation below.)
+	double deadline = 0;
+	if (maxSeconds > 0) deadline = ElapsedTime() + maxSeconds;
 
 	// Set thread-local active VM (save/restore for nested calls)
 	VM previousVM = _activeVM;
@@ -1163,11 +1181,12 @@ Value VMStorage::Run(UInt32 maxCycles) {
 		}
 	}
 
-	Value runResult = RunInner(maxCycles);
+	Value runResult = RunInner(maxCycles, deadline);
 	_activeVM = previousVM;
 	return runResult;
 }
-Value VMStorage::RunInner(UInt32 maxCycles) {
+const UInt32 VMStorage::TimeCheckInterval = 4096;
+Value VMStorage::RunInner(UInt32 maxCycles,double deadline) {
 	// Copy instance variables to locals for performance
 	Int32 pc = PC;
 	Int32 baseIndex = BaseIndex;
@@ -1197,6 +1216,20 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 	// the run early by zeroing cyclesLeft first subtracts what was left from
 	// cycleBudget, so the count stays exact without any per-instruction cost.
 	UInt32 cycleBudget = cyclesLeft;
+
+	// With a time limit, the cycles are taken in chunks of TimeCheckInterval:
+	// cyclesLeft counts down the current chunk, cyclesBeyond holds the rest of
+	// maxCycles, and the clock is read as each chunk runs out (see the top of
+	// the loop).  Without one, there is a single chunk and cyclesBeyond is 0, so
+	// the loop runs exactly as if there were no chunks.  A site that stops the
+	// run early zeroes cyclesBeyond along with cyclesLeft.
+	Boolean timeLimited = (deadline > 0);
+	UInt32 cyclesBeyond = 0;
+	if (timeLimited && cyclesLeft > TimeCheckInterval) {
+		cyclesBeyond = cyclesLeft - TimeCheckInterval;
+		cyclesLeft = TimeCheckInterval;
+		cycleBudget = cyclesLeft;
+	}
 
 	// Reusable Value variables (declared outside loop for GC safety in C++)
 	// ToDo: see if we can reduce these to a more reasonable number.
@@ -1231,9 +1264,15 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 			return Value::Null;
 		}
 		if (cyclesLeft == 0) {
-			SaveState(pc, baseIndex, currentFunc);
-			CyclesExecuted += cycleBudget - cyclesLeft;
-			return Value::Null;
+			CyclesExecuted += cycleBudget;   // (the whole chunk ran: cyclesLeft is 0)
+			if (cyclesBeyond == 0 || ElapsedTime() >= deadline) {
+				SaveState(pc, baseIndex, currentFunc);
+				return Value::Null;
+			}
+			// Time remains: start the next chunk.
+			cyclesLeft = cyclesBeyond < TimeCheckInterval ? cyclesBeyond : TimeCheckInterval;
+			cyclesBeyond -= cyclesLeft;
+			cycleBudget = cyclesLeft;
 		}
 		cyclesLeft--;
 
@@ -1347,6 +1386,12 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					// (The callee may have grown the stack -- e.g. a native callback
 					// that ran script via RunFunction -- so re-derive localStack.)
 					localStack = &stack[0] + baseIndex;
+					// An intrinsic ran (its cost can be anything), so check the time limit.
+					if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+						cyclesLeft = 0;
+						cyclesBeyond = 0;
+					}
 					if (status == -2) {
 						// Native callback pending.  If it pushed a call (PushCall), resync
 						// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -1358,6 +1403,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 						} else {
 							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
+							cyclesBeyond = 0;
 						}
 					} else if (status == 0) {
 						// Frame was pushed — switch to callee
@@ -1422,6 +1468,12 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					// (The callee may have grown the stack -- e.g. a native callback
 					// that ran script via RunFunction -- so re-derive localStack.)
 					localStack = &stack[0] + baseIndex;
+					// An intrinsic ran (its cost can be anything), so check the time limit.
+					if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+						cyclesLeft = 0;
+						cyclesBeyond = 0;
+					}
 					if (status == -2) {
 						// Native callback pending.  If it pushed a call (PushCall), resync
 						// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -1433,6 +1485,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 						} else {
 							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
+							cyclesBeyond = 0;
 						}
 					} else if (status == 0) {
 						// Frame was pushed — switch to callee
@@ -1797,6 +1850,12 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					// (The callee may have grown the stack -- e.g. a native callback
 					// that ran script via RunFunction -- so re-derive localStack.)
 					localStack = &stack[0] + baseIndex;
+					// An intrinsic ran (its cost can be anything), so check the time limit.
+					if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+						cyclesLeft = 0;
+						cyclesBeyond = 0;
+					}
 					if (status == -2) {
 						// Native callback pending.  If it pushed a call (PushCall), resync
 						// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -1808,6 +1867,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 						} else {
 							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
+							cyclesBeyond = 0;
 						}
 					} else if (status == 0) {
 						// Frame was pushed — switch to callee
@@ -2175,10 +2235,17 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 						} else {
 							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
+							cyclesBeyond = 0;
 						}
 					}
 					// (The intrinsic may have grown the stack, e.g. via RunFunction.)
 					localStack = &stack[0] + baseIndex;
+					// An intrinsic ran (its cost can be anything), so check the time limit.
+					if (timeLimited && ElapsedTime() >= deadline) {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+						cyclesLeft = 0;
+						cyclesBeyond = 0;
+					}
 					VM_NEXT();
 				}
 
@@ -2301,10 +2368,17 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 						} else {
 							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
+							cyclesBeyond = 0;
 						}
 					}
 					// (The intrinsic may have grown the stack, e.g. via RunFunction.)
 					localStack = &stack[0] + baseIndex;
+					// An intrinsic ran (its cost can be anything), so check the time limit.
+					if (timeLimited && ElapsedTime() >= deadline) {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+						cyclesLeft = 0;
+						cyclesBeyond = 0;
+					}
 					VM_NEXT();
 				}
 
@@ -2583,6 +2657,12 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 				// (The callee may have grown the stack -- e.g. a native callback
 				// that ran script via RunFunction -- so re-derive localStack.)
 				localStack = &stack[0] + baseIndex;
+				// An intrinsic ran (its cost can be anything), so check the time limit.
+				if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+					cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+					cyclesLeft = 0;
+					cyclesBeyond = 0;
+				}
 				if (status == -2) {
 					// Native callback pending.  If it pushed a call (PushCall), resync
 					// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -2594,6 +2674,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					} else {
 						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 						cyclesLeft = 0;
+						cyclesBeyond = 0;
 					}
 				} else if (status == 0) {
 					// Frame was pushed — switch to callee
@@ -2653,6 +2734,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					_hasPendingManualCall = Boolean(false);
 					cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 					cyclesLeft = 0;
+					cyclesBeyond = 0;
 				}
 
 				if (callStackTop == 0) {

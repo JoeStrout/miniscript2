@@ -27,6 +27,9 @@ using static System.Runtime.CompilerServices.MethodImplOptions;
 // CPP: #include "Interpreter.g.h"
 // CPP: #include "cstr_arena.h"
 // CPP: #include <chrono>
+// CPP: #ifdef __APPLE__
+// CPP: #include <mach/mach_time.h>
+// CPP: #endif
 
 
 namespace MiniScript {
@@ -333,17 +336,37 @@ public class VM {
 	// Set by the "yield" intrinsic; host app can check and clear this.
 	public bool yielding = false;
 
-	// Wall-clock start time, set in Reset(), used by the "time" intrinsic.
+	// Wall-clock start time, set in Reset(), used by the "time" intrinsic and
+	// by Run's time limit.  On Apple platforms the C++ build reads
+	// mach_absolute_time (about 4 ns, vs. 16 for steady_clock, which on macOS
+	// reads the same clock), since a time-limited Run reads it after every
+	// intrinsic call.
+	// OFI: skip that read after intrinsics marked constant-time (abs, len, ...),
+	// whose cost doesn't depend on their input; it matters most where the clock
+	// is slower (e.g. Linux, ~20 ns).
 	//*** BEGIN CS_ONLY ***
 	private System.Diagnostics.Stopwatch _stopwatch = new System.Diagnostics.Stopwatch();
 	//*** END CS_ONLY ***
 	/*** BEGIN H_ONLY ***
 	private: std::chrono::steady_clock::time_point _startTime;
+	private: uint64_t _startTicks = 0;   // (mach_absolute_time, on Apple)
 	*** END H_ONLY ***/
-	
+
 	public double ElapsedTime() {
-		// CPP: auto now = std::chrono::steady_clock::now();
-		return _stopwatch.Elapsed.TotalSeconds; // CPP: return std::chrono::duration<double>(now - _startTime).count();
+		/*** BEGIN CPP_ONLY ***
+		#ifdef __APPLE__
+		static double secondsPerTick = [] {
+			mach_timebase_info_data_t tb;
+			mach_timebase_info(&tb);
+			return (double)tb.numer / tb.denom * 1e-9;
+		}();
+		return (double)(mach_absolute_time() - _startTicks) * secondsPerTick;
+		#else
+		auto now = std::chrono::steady_clock::now();
+		return std::chrono::duration<double>(now - _startTime).count();
+		#endif
+		*** END CPP_ONLY ***/
+		return _stopwatch.Elapsed.TotalSeconds; // CPP:
 	}
 
 	// Thread-local active VM: set during Run(), so value operations
@@ -973,7 +996,7 @@ public class VM {
 		_runFunctionDepth++;
 		yielding = false;
 		while (_hasPendingManualCall && IsRunning) {
-			RunInner(0);
+			RunInner(0, 0);
 			if (yielding && IsRunning) {
 				RaiseRuntimeError("can't yield inside a synchronous callback (RunFunction)");
 				// Attach the stack trace now, at the yield point; RunInner has
@@ -1087,6 +1110,11 @@ public class VM {
 
 		// Start the run timer (e.g. for the `time` intrinsic)
 		_stopwatch.Restart(); // CPP: _startTime = std::chrono::steady_clock::now();
+		/*** BEGIN CPP_ONLY ***
+		#ifdef __APPLE__
+		_startTicks = mach_absolute_time();
+		#endif
+		*** END CPP_ONLY ***/
 
 		if (DebugMode) {
 			IOHelper.Print(StringUtils.Format("VM Reset: Executing {0}", mainFunc.Name));
@@ -1568,10 +1596,26 @@ public class VM {
 		return Run(maxCycles);
 	}
 
-	public Value Run(UInt32 maxCycles=0) {
+	// Run the program for at most maxCycles instructions (0: no limit) and, if
+	// maxSeconds > 0, for at most about that much time.  It also stops early at a
+	// yield, an intrinsic that goes pending, an error, or the end of the program;
+	// CyclesExecuted says how many instructions it ran.
+	//
+	// The time limit counts everything this Run does, including time spent in
+	// intrinsics, so a slice of expensive built-in calls (sort, split, a slow
+	// host intrinsic) ends on time just like a slice of plain instructions.  The
+	// clock is read after each intrinsic call and every TimeCheckInterval
+	// instructions; the run stops at the next instruction boundary, so it can
+	// overrun by up to one intrinsic call (which can't be interrupted) or one
+	// interval of plain instructions.  Without a time limit, Run reads no clock.
+	// Unlike maxCycles, a time limit makes where a slice ends nondeterministic.
+	public Value Run(UInt32 maxCycles=0, double maxSeconds=0) {
 		if (!IsRunning || !CurrentFunction) {
 			return Value.Null;
 		}
+		// (The deadline starts now, so it covers a pending continuation below.)
+		double deadline = 0;
+		if (maxSeconds > 0) deadline = ElapsedTime() + maxSeconds;
 
 		// Set thread-local active VM (save/restore for nested calls)
 		VM previousVM = _activeVM;
@@ -1619,12 +1663,18 @@ public class VM {
 			}
 		}
 
-		Value runResult = RunInner(maxCycles);
+		Value runResult = RunInner(maxCycles, deadline);
 		_activeVM = previousVM;
 		return runResult;
 	}
 
-	private Value RunInner(UInt32 maxCycles) {
+	// How many instructions a time-limited run executes between clock reads
+	// (besides the read after each intrinsic call).  At a few ns per instruction
+	// this is a few tens of microseconds, making the clock read's cost negligible.
+	private const UInt32 TimeCheckInterval = 4096;
+
+	// deadline: the ElapsedTime() at which to stop, or 0 for no time limit.
+	private Value RunInner(UInt32 maxCycles, double deadline) {
 		// Copy instance variables to locals for performance
 		Int32 pc = PC;
 		Int32 baseIndex = BaseIndex;
@@ -1655,6 +1705,20 @@ public class VM {
 		// the run early by zeroing cyclesLeft first subtracts what was left from
 		// cycleBudget, so the count stays exact without any per-instruction cost.
 		UInt32 cycleBudget = cyclesLeft;
+
+		// With a time limit, the cycles are taken in chunks of TimeCheckInterval:
+		// cyclesLeft counts down the current chunk, cyclesBeyond holds the rest of
+		// maxCycles, and the clock is read as each chunk runs out (see the top of
+		// the loop).  Without one, there is a single chunk and cyclesBeyond is 0, so
+		// the loop runs exactly as if there were no chunks.  A site that stops the
+		// run early zeroes cyclesBeyond along with cyclesLeft.
+		Boolean timeLimited = (deadline > 0);
+		UInt32 cyclesBeyond = 0;
+		if (timeLimited && cyclesLeft > TimeCheckInterval) {
+			cyclesBeyond = cyclesLeft - TimeCheckInterval;
+			cyclesLeft = TimeCheckInterval;
+			cycleBudget = cyclesLeft;
+		}
 
 		// Reusable Value variables (declared outside loop for GC safety in C++)
 		// ToDo: see if we can reduce these to a more reasonable number.
@@ -1691,9 +1755,15 @@ public class VM {
 				return Value.Null;
 			}
 			if (cyclesLeft == 0) {
-				SaveState(pc, baseIndex, currentFunc);
-				CyclesExecuted += cycleBudget - cyclesLeft;
-				return Value.Null;
+				CyclesExecuted += cycleBudget;   // (the whole chunk ran: cyclesLeft is 0)
+				if (cyclesBeyond == 0 || ElapsedTime() >= deadline) {
+					SaveState(pc, baseIndex, currentFunc);
+					return Value.Null;
+				}
+				// Time remains: start the next chunk.
+				cyclesLeft = cyclesBeyond < TimeCheckInterval ? cyclesBeyond : TimeCheckInterval;
+				cyclesBeyond -= cyclesLeft;
+				cycleBudget = cyclesLeft;
 			}
 			cyclesLeft--;
 
@@ -1807,6 +1877,12 @@ public class VM {
 						// (The callee may have grown the stack -- e.g. a native callback
 						// that ran script via RunFunction -- so re-derive localStack.)
 						RefreshLocalStack(baseIndex, ref localStack); // CPP: localStack = &stack[0] + baseIndex;
+						// An intrinsic ran (its cost can be anything), so check the time limit.
+						if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+							cyclesLeft = 0;
+							cyclesBeyond = 0;
+						}
 						if (status == -2) {
 							// Native callback pending.  If it pushed a call (PushCall), resync
 							// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -1819,6 +1895,7 @@ public class VM {
 							} else {
 								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
+								cyclesBeyond = 0;
 							}
 						} else if (status == 0) {
 							// Frame was pushed — switch to callee
@@ -1884,6 +1961,12 @@ public class VM {
 						// (The callee may have grown the stack -- e.g. a native callback
 						// that ran script via RunFunction -- so re-derive localStack.)
 						RefreshLocalStack(baseIndex, ref localStack); // CPP: localStack = &stack[0] + baseIndex;
+						// An intrinsic ran (its cost can be anything), so check the time limit.
+						if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+							cyclesLeft = 0;
+							cyclesBeyond = 0;
+						}
 						if (status == -2) {
 							// Native callback pending.  If it pushed a call (PushCall), resync
 							// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -1896,6 +1979,7 @@ public class VM {
 							} else {
 								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
+								cyclesBeyond = 0;
 							}
 						} else if (status == 0) {
 							// Frame was pushed — switch to callee
@@ -2261,6 +2345,12 @@ public class VM {
 						// (The callee may have grown the stack -- e.g. a native callback
 						// that ran script via RunFunction -- so re-derive localStack.)
 						RefreshLocalStack(baseIndex, ref localStack); // CPP: localStack = &stack[0] + baseIndex;
+						// An intrinsic ran (its cost can be anything), so check the time limit.
+						if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+							cyclesLeft = 0;
+							cyclesBeyond = 0;
+						}
 						if (status == -2) {
 							// Native callback pending.  If it pushed a call (PushCall), resync
 							// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -2273,6 +2363,7 @@ public class VM {
 							} else {
 								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
+								cyclesBeyond = 0;
 							}
 						} else if (status == 0) {
 							// Frame was pushed — switch to callee
@@ -2642,10 +2733,17 @@ public class VM {
 							} else {
 								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
+								cyclesBeyond = 0;
 							}
 						}
 						// (The intrinsic may have grown the stack, e.g. via RunFunction.)
 						RefreshLocalStack(baseIndex, ref localStack); // CPP: localStack = &stack[0] + baseIndex;
+						// An intrinsic ran (its cost can be anything), so check the time limit.
+						if (timeLimited && ElapsedTime() >= deadline) {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+							cyclesLeft = 0;
+							cyclesBeyond = 0;
+						}
 						break;
 					}
 
@@ -2771,10 +2869,17 @@ public class VM {
 							} else {
 								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
+								cyclesBeyond = 0;
 							}
 						}
 						// (The intrinsic may have grown the stack, e.g. via RunFunction.)
 						RefreshLocalStack(baseIndex, ref localStack); // CPP: localStack = &stack[0] + baseIndex;
+						// An intrinsic ran (its cost can be anything), so check the time limit.
+						if (timeLimited && ElapsedTime() >= deadline) {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+							cyclesLeft = 0;
+							cyclesBeyond = 0;
+						}
 						break;
 					}
 
@@ -3054,6 +3159,12 @@ public class VM {
 					// (The callee may have grown the stack -- e.g. a native callback
 					// that ran script via RunFunction -- so re-derive localStack.)
 					RefreshLocalStack(baseIndex, ref localStack); // CPP: localStack = &stack[0] + baseIndex;
+					// An intrinsic ran (its cost can be anything), so check the time limit.
+					if (timeLimited && status != 0 && ElapsedTime() >= deadline) {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
+						cyclesLeft = 0;
+						cyclesBeyond = 0;
+					}
 					if (status == -2) {
 						// Native callback pending.  If it pushed a call (PushCall), resync
 						// to the pushed frame and run it inline; otherwise exit RunInner.
@@ -3066,6 +3177,7 @@ public class VM {
 						} else {
 							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
+							cyclesBeyond = 0;
 						}
 					} else if (status == 0) {
 						// Frame was pushed — switch to callee
@@ -3126,6 +3238,7 @@ public class VM {
 						_hasPendingManualCall = false;
 						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 						cyclesLeft = 0;
+						cyclesBeyond = 0;
 					}
 
 					if (callStackTop == 0) {

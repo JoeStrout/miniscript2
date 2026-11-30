@@ -230,6 +230,11 @@ class UnitTests {
 	// stopped: a full slice, a yield, or the end of the program.  Issue #35.
 	public: static Boolean TestCyclesExecuted();
 
+	// VM.Run's optional time limit (maxSeconds) ends a slice on time, whether the
+	// slice is spent on plain instructions or inside expensive intrinsics, and
+	// the chunking it uses keeps CyclesExecuted exact.  (Replaces issue #36.)
+	public: static Boolean TestRunTimeLimit();
+
 	// A property setter that arrives in a host dictionary has to be noticed as
 	// the map is born (GCMap.SeedOrder): the host's stores never pass the VM's
 	// assignment path, so a setter nobody noticed would be silently dead -- it

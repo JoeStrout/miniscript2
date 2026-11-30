@@ -193,6 +193,7 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	private: Int32 _runFunctionDepth = 0;
 	public: bool yielding = Boolean(false);
 	private: std::chrono::steady_clock::time_point _startTime;
+	private: uint64_t _startTicks = 0;   // (mach_absolute_time, on Apple)
 
 	// Pending self/super for method calls, set by METHFIND/SETSELF,
 	// consumed by the next CALL instruction
@@ -237,8 +238,15 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 
 	// Set by the "yield" intrinsic; host app can check and clear this.
 
-	// Wall-clock start time, set in Reset(), used by the "time" intrinsic.
-	
+	// Wall-clock start time, set in Reset(), used by the "time" intrinsic and
+	// by Run's time limit.  On Apple platforms the C++ build reads
+	// mach_absolute_time (about 4 ns, vs. 16 for steady_clock, which on macOS
+	// reads the same clock), since a time-limited Run reads it after every
+	// intrinsic call.
+	// OFI: skip that read after intrinsics marked constant-time (abs, len, ...),
+	// whose cost doesn't depend on their input; it matters most where the clock
+	// is slower (e.g. Linux, ~20 ns).
+
 	public: double ElapsedTime();
 	private: thread_local static VM _activeVM;
 
@@ -518,9 +526,27 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 
 	public: Value Execute(FuncDef entry, UInt32 maxCycles);
 
-	public: Value Run(UInt32 maxCycles=0);
+	// Run the program for at most maxCycles instructions (0: no limit) and, if
+	// maxSeconds > 0, for at most about that much time.  It also stops early at a
+	// yield, an intrinsic that goes pending, an error, or the end of the program;
+	// CyclesExecuted says how many instructions it ran.
+	// The time limit counts everything this Run does, including time spent in
+	// intrinsics, so a slice of expensive built-in calls (sort, split, a slow
+	// host intrinsic) ends on time just like a slice of plain instructions.  The
+	// clock is read after each intrinsic call and every TimeCheckInterval
+	// instructions; the run stops at the next instruction boundary, so it can
+	// overrun by up to one intrinsic call (which can't be interrupted) or one
+	// interval of plain instructions.  Without a time limit, Run reads no clock.
+	// Unlike maxCycles, a time limit makes where a slice ends nondeterministic.
+	public: Value Run(UInt32 maxCycles=0, double maxSeconds=0);
+	private: static const UInt32 TimeCheckInterval;
 
-	private: Value RunInner(UInt32 maxCycles);
+	// How many instructions a time-limited run executes between clock reads
+	// (besides the read after each intrinsic call).  At a few ns per instruction
+	// this is a few tens of microseconds, making the clock read's cost negligible.
+
+	// deadline: the ElapsedTime() at which to stop, or 0 for no time limit.
+	private: Value RunInner(UInt32 maxCycles, double deadline);
 
 	// Verify that the callee frame [baseIndex, baseIndex + neededRegs) fits within
 	// the register stack.  Returns true if OK; on overflow, raises a runtime error
@@ -895,8 +921,15 @@ struct VM {
 
 	// Set by the "yield" intrinsic; host app can check and clear this.
 
-	// Wall-clock start time, set in Reset(), used by the "time" intrinsic.
-	
+	// Wall-clock start time, set in Reset(), used by the "time" intrinsic and
+	// by Run's time limit.  On Apple platforms the C++ build reads
+	// mach_absolute_time (about 4 ns, vs. 16 for steady_clock, which on macOS
+	// reads the same clock), since a time-limited Run reads it after every
+	// intrinsic call.
+	// OFI: skip that read after intrinsics marked constant-time (abs, len, ...),
+	// whose cost doesn't depend on their input; it matters most where the clock
+	// is slower (e.g. Linux, ~20 ns).
+
 	public: inline double ElapsedTime();
 	private: VM _activeVM();
 	private: void set__activeVM(VM _v);
@@ -1167,9 +1200,27 @@ struct VM {
 
 	public: inline Value Execute(FuncDef entry, UInt32 maxCycles);
 
-	public: inline Value Run(UInt32 maxCycles=0);
+	// Run the program for at most maxCycles instructions (0: no limit) and, if
+	// maxSeconds > 0, for at most about that much time.  It also stops early at a
+	// yield, an intrinsic that goes pending, an error, or the end of the program;
+	// CyclesExecuted says how many instructions it ran.
+	// The time limit counts everything this Run does, including time spent in
+	// intrinsics, so a slice of expensive built-in calls (sort, split, a slow
+	// host intrinsic) ends on time just like a slice of plain instructions.  The
+	// clock is read after each intrinsic call and every TimeCheckInterval
+	// instructions; the run stops at the next instruction boundary, so it can
+	// overrun by up to one intrinsic call (which can't be interrupted) or one
+	// interval of plain instructions.  Without a time limit, Run reads no clock.
+	// Unlike maxCycles, a time limit makes where a slice ends nondeterministic.
+	public: inline Value Run(UInt32 maxCycles=0, double maxSeconds=0);
+	private: UInt32 TimeCheckInterval();
 
-	private: inline Value RunInner(UInt32 maxCycles);
+	// How many instructions a time-limited run executes between clock reads
+	// (besides the read after each intrinsic call).  At a few ns per instruction
+	// this is a few tens of microseconds, making the clock read's cost negligible.
+
+	// deadline: the ElapsedTime() at which to stop, or 0 for no time limit.
+	private: inline Value RunInner(UInt32 maxCycles, double deadline);
 
 	// Verify that the callee frame [baseIndex, baseIndex + neededRegs) fits within
 	// the register stack.  Returns true if OK; on overflow, raises a runtime error
@@ -1455,8 +1506,9 @@ inline void VM::UndoManualPush(Int32 callStackTopBefore,Boolean outerHasManual,I
 inline bool VM::InvokeNativeCallback(NativeCallbackDelegate callback,FuncDef callee,Int32 calleeBase,Int32 argCount,IntrinsicResult partialResult,Int32 absoluteResultIndex) { return get()->InvokeNativeCallback(callback, callee, calleeBase, argCount, partialResult, absoluteResultIndex); }
 inline Value VM::Execute(FuncDef entry) { return get()->Execute(entry); }
 inline Value VM::Execute(FuncDef entry,UInt32 maxCycles) { return get()->Execute(entry, maxCycles); }
-inline Value VM::Run(UInt32 maxCycles) { return get()->Run(maxCycles); }
-inline Value VM::RunInner(UInt32 maxCycles) { return get()->RunInner(maxCycles); }
+inline Value VM::Run(UInt32 maxCycles,double maxSeconds) { return get()->Run(maxCycles, maxSeconds); }
+inline UInt32 VM::TimeCheckInterval() { return get()->TimeCheckInterval; }
+inline Value VM::RunInner(UInt32 maxCycles,double deadline) { return get()->RunInner(maxCycles, deadline); }
 inline bool VM::EnsureFrame(Int32 baseIndex,UInt16 neededRegs) { return get()->EnsureFrame(baseIndex, neededRegs); }
 inline bool VMStorage::EnsureFrame(Int32 baseIndex,UInt16 neededRegs) {
 	if (baseIndex + neededRegs > stack.Count()) return GrowStack(baseIndex + neededRegs);

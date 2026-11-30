@@ -172,7 +172,7 @@ void InterpreterStorage::RunUntilDone(double timeLimit,bool returnEarly) {
 	vm.set_yielding(Boolean(false));
 	while (vm.IsRunning()) {
 		if (vm.ElapsedTime() - startTime > timeLimit) break;	// time's up for now
-		vm.Run(RunBatchSize);	// run in batches so we can check the time
+		vm.Run(0, TimeLeft(startTime, timeLimit));
 		if (!vm.Error().IsNull()) {
 			// (No collection here; the script is over anyway.)
 			Error = vm.Error();
@@ -187,7 +187,11 @@ void InterpreterStorage::RunUntilDone(double timeLimit,bool returnEarly) {
 	}
 	GCManager::MaybeCollect(Boolean(false));
 }
-const UInt32 InterpreterStorage::RunBatchSize = 100000;
+double InterpreterStorage::TimeLeft(double startTime,double timeLimit) {
+	double left = timeLimit - (vm.ElapsedTime() - startTime);
+	if (left < 0.000001) left = 0.000001;
+	return left;
+}
 void InterpreterStorage::Step() {
 	Compile();
 	if (IsNull(vm)) return;
@@ -290,7 +294,7 @@ void InterpreterStorage::RunREPLSlice(double timeLimit) {
 	vm.set_yielding(Boolean(false));
 	while (vm.IsRunning() && !vm.yielding()) {
 		if (vm.ElapsedTime() - startTime > timeLimit) break;	// time's up for now
-		vm.Run(RunBatchSize);
+		vm.Run(0, TimeLeft(startTime, timeLimit));
 		if (!vm.Error().IsNull()) {
 			Error = vm.Error();
 			ReportError(Error);

@@ -2166,6 +2166,58 @@ Boolean UnitTests::TestCyclesExecuted() {
 	if (!ok) IOHelper::Print("TestCyclesExecuted FAILED");
 	return ok;
 }
+Boolean UnitTests::TestRunTimeLimit() {
+	Boolean ok = Boolean(true);
+
+	// Plain instructions, no cycle limit: stops at about the time limit.
+	Interpreter interp =  Interpreter::New("x = 0\nwhile 1\n\tx = x + 1\nend while\n");
+	interp.Compile();
+	double t0 = interp.vm().ElapsedTime();
+	interp.vm().Run(0, 0.02);
+	double took = interp.vm().ElapsedTime() - t0;
+	ok = Assert(interp.vm().IsRunning() && interp.vm().Error().IsNull(), "time-limited endless loop should still be running") && ok;
+	ok = Assert(took >= 0.02 && took < 0.25,
+		StringUtils::Format("plain loop with a 0.02 s limit took {0} s", took)) && ok;
+	ok = Assert(interp.vm().CyclesExecuted() > 4096, "plain loop should run many chunks") && ok;
+
+	// A cycle limit still applies under a time limit, exactly, across chunks.
+	Int64 before = interp.vm().CyclesExecuted();
+	interp.vm().Run(10000, 10);
+	ok = Assert(interp.vm().CyclesExecuted() - before == 10000,
+		StringUtils::Format("Run(10000, 10) should run exactly 10000 cycles, ran {0}", interp.vm().CyclesExecuted() - before)) && ok;
+
+	// Expensive intrinsics: each iteration is a few instructions but a lot of
+	// work.  Checking the clock only every TimeCheckInterval instructions would
+	// take seconds here; the check after each intrinsic call stops it on time.
+	interp =  Interpreter::New("l = range(1, 100000)\nwhile 1\n\tl.shuffle\n\tl.sort\nend while\n");
+	interp.Compile();
+	t0 = interp.vm().ElapsedTime();
+	interp.vm().Run(0, 0.01);
+	took = interp.vm().ElapsedTime() - t0;
+	ok = Assert(interp.vm().IsRunning() && interp.vm().Error().IsNull(), "time-limited sort loop should still be running") && ok;
+	ok = Assert(took < 0.25, StringUtils::Format("sort loop with a 0.01 s limit took {0} s", took)) && ok;
+
+	// Many tiny time slices add up to the same instruction count as one run.
+	String source =  String::New("total = 0\nfor i in range(1, 20000)\n\ttotal = total + i % 7\nend for\n");
+	interp =  Interpreter::New(source);
+	interp.Compile();
+	interp.vm().Run();
+	ok = Assert(!interp.vm().IsRunning(), "time test unsliced run should finish") && ok;
+	Int64 fullCount = interp.vm().CyclesExecuted();
+	interp =  Interpreter::New(source);
+	interp.Compile();
+	Int32 slices = 0;
+	while (interp.vm().IsRunning() && slices < 1000000) {
+		interp.vm().Run(0, 0.0001);
+		slices++;
+	}
+	ok = Assert(interp.vm().Error().IsNull(), "time test sliced run should not error") && ok;
+	ok = Assert(interp.vm().CyclesExecuted() == fullCount,
+		StringUtils::Format("time-sliced total {0} should equal unsliced total {1}", interp.vm().CyclesExecuted(), fullCount)) && ok;
+
+	if (!ok) IOHelper::Print("TestRunTimeLimit FAILED");
+	return ok;
+}
 Boolean UnitTests::TestHostMapSetters() {
 	Dictionary<Value, Value> plain =  Dictionary<Value, Value>::New();
 	plain[Value::make_string("x")] = Value(1.0);
@@ -2267,6 +2319,7 @@ Boolean UnitTests::RunAll() {
 		&& TestStackGrowth()
 		&& TestRunWithoutYield()
 		&& TestCyclesExecuted()
+		&& TestRunTimeLimit()
 		&& TestGCHandle()
 		&& TestGCSlotTrim()
 		&& TestGCAllocTrigger();

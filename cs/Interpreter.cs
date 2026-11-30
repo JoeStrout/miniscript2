@@ -578,7 +578,9 @@ public class Interpreter {
 			if (!result.IsNull()) {
 				lastImplicitResult = result;
 				if (implicitOutput != null) {
-					implicitOutput.Invoke(StringUtils.Format("{0}", result), true);
+					// Pass the VM so that nested lists and maps assigned to globals
+					// display by name, as in MiniScript 1.x (print and str do not).
+					implicitOutput.Invoke(result.ToString(vm), true);
 				}
 			}
 		}

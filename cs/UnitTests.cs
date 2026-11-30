@@ -1648,7 +1648,7 @@ public static class UnitTests {
 		// (equal strings hashed differently depending on representation); the
 		// integration suite covers it more thoroughly under SECTION: STRING
 		// REPRESENTATION AND MAP KEYS.
-		Value builtName = Value.make_string("d").Add(Value.make_string("yn0"), null);
+		Value builtName = Value.make_string("d").Add(Value.make_string("yn0"));
 		map.MapSet(Value.make_string("dyn0"), new Value(11.0));
 		Boolean keyReprOk = Assert(map.HasKey(builtName),
 			"a computed key must find the same global as the literal key");

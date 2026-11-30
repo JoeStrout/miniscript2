@@ -744,7 +744,8 @@ void App::RunREPL(Interpreter interp) {
 				interp.SetGlobalValue("_", implVal);
 				if (!implVal.IsNull()) {
 					IOHelper::PrintNoCR(StringUtils::Format("_out[{0}]: ", idx), TextStyle::Subdued);
-					IOHelper::Print(StringUtils::Format("{0}", implVal), TextStyle::Strong);
+					// Pass the VM so nested globals display by name, as in MiniScript 1.x.
+					IOHelper::Print(implVal.ToString(interp.vm()), TextStyle::Strong);
 				}
 			}
 			currentInput = nullptr;

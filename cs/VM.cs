@@ -399,7 +399,11 @@ public class VM {
 			for (Int32 i = 0; i < slotCount; i++) {
 				if (!_globals.ValueAtSlot(i).RefEquals(v)) continue;
 				Value slotName = _globals.NameAtSlot(i);
-				if (!slotName.RefEquals(v)) return slotName.ToString(null);
+				if (slotName.RefEquals(v)) continue;
+				String name = slotName.ToString(null);
+				// Skip `_` (the REPL's most recent result), as MiniScript 1.x does.
+				if (name == "_") continue;
+				return name;
 			}
 		}
 		// This program's PerProgram values (type maps, modules) display by
@@ -1971,7 +1975,7 @@ public class VM {
 					Byte a = BytecodeUtil.Au(instruction);
 					Byte b = BytecodeUtil.Bu(instruction);
 					Byte c = BytecodeUtil.Cu(instruction);
-					localStack[a] = localStack[b].Add(localStack[c], this);
+					localStack[a] = localStack[b].Add(localStack[c]);
 					break;
 				}
 

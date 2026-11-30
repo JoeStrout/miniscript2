@@ -309,10 +309,10 @@ Value string_sub(Value a, Value b) {
     return a;
 }
 
-Value Value::StringInsert(int index, Value value, void* vm) const {
+Value Value::StringInsert(int index, Value value) const {
     Value str = *this;
     if (!str.IsString()) return str;
-    Value insertVal = value.IsString() ? value : value.ToStringValue(vm);
+    Value insertVal = value.IsString() ? value : value.ToStringValue();
     int strLenB    = string_lengthB(str);
     int strLenC    = str.Length();
     int insertLenB = string_lengthB(insertVal);

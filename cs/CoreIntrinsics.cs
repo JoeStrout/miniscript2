@@ -179,7 +179,7 @@ public static class CoreIntrinsics {
 	private static Value ArgAsString(Value v, Context ctx) {
 		if (v.IsString()) return v;
 		if (v.IsNull()) return Value.make_string("");
-		return v.ToStringValue(ctx.vm);
+		return v.ToStringValue();
 	}
 
 	private static void AddIntrinsicToMap(Value map, String methodName) {
@@ -428,7 +428,7 @@ public static class CoreIntrinsics {
 		f.AddParam("s", Value.make_string(""), true);
 		f.AddParam("delimiter", _EOL);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			String s = ctx.GetArg(0).ToStringValue(ctx.vm).AsCString();
+			String s = ctx.GetArg(0).ToStringValue().AsCString();
 			Value delimiterVal = ctx.GetArg(1);
 			Interpreter interp = ctx.vm.GetInterpreter();
 			if (interp != null && interp.standardOutput != null) {
@@ -477,7 +477,7 @@ public static class CoreIntrinsics {
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value msg = ctx.GetArg(0);
 			Value inner = ctx.GetArg(1);
-			if (!msg.IsString()) msg = msg.ToStringValue(ctx.vm);
+			if (!msg.IsString()) msg = msg.ToStringValue();
 			return new IntrinsicResult(Value.make_error(msg, inner, ctx.vm.BuildStackTrace(), Value.Null));
 		};
 
@@ -496,7 +496,7 @@ public static class CoreIntrinsics {
 				ctx.vm.RaiseRuntimeError("err method called on non-error value");
 				return IntrinsicResult.Null;
 			}
-			if (!msg.IsString()) msg = msg.ToStringValue(ctx.vm);
+			if (!msg.IsString()) msg = msg.ToStringValue();
 			// Build the new error with self as __isa.  Then verify no cycle.
 			Value newErr = Value.make_error(msg, inner, ctx.vm.BuildStackTrace(), self);
 			// Walk chain from newErr to check for loop (if newErr appears again).
@@ -579,7 +579,7 @@ public static class CoreIntrinsics {
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value v = ctx.GetArg(0);
 			if (v.IsNull()) return new IntrinsicResult(Value.make_string(""));
-			return new IntrinsicResult(v.ToStringValue(ctx.vm));
+			return new IntrinsicResult(v.ToStringValue());
 		};
 
 		// upper(self)
@@ -984,7 +984,7 @@ public static class CoreIntrinsics {
 					ctx.vm.RaiseRuntimeError("Index Error: string index {0} out of range", new Value(index));
 					return IntrinsicResult.Null;
 				}
-				return new IntrinsicResult(self.StringInsert(index, value, ctx.vm));
+				return new IntrinsicResult(self.StringInsert(index, value));
 			}
 			return new IntrinsicResult(ErrorTypes.TypeError("list or string", self));
 		};

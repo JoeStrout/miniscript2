@@ -169,7 +169,11 @@ String VMStorage::FindShortName(Value v) {
 		for (Int32 i = 0; i < slotCount; i++) {
 			if (!_globals.ValueAtSlot(i).RefEquals(v)) continue;
 			Value slotName = _globals.NameAtSlot(i);
-			if (!slotName.RefEquals(v)) return slotName.ToString(nullptr);
+			if (slotName.RefEquals(v)) continue;
+			String name = slotName.ToString(nullptr);
+			// Skip `_` (the REPL's most recent result), as MiniScript 1.x does.
+			if (name == "_") continue;
+			return name;
 		}
 	}
 	// This program's PerProgram values (type maps, modules) display by
@@ -1163,7 +1167,6 @@ Value VMStorage::Run(UInt32 maxCycles) {
 	return runResult;
 }
 Value VMStorage::RunInner(UInt32 maxCycles) {
-	VM _this(std::static_pointer_cast<VMStorage>(shared_from_this()));
 	// Copy instance variables to locals for performance
 	Int32 pc = PC;
 	Int32 baseIndex = BaseIndex;
@@ -1516,7 +1519,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 				Byte a = BytecodeUtil::Au(instruction);
 				Byte b = BytecodeUtil::Bu(instruction);
 				Byte c = BytecodeUtil::Cu(instruction);
-				localStack[a] = localStack[b].Add(localStack[c], _this);
+				localStack[a] = localStack[b].Add(localStack[c]);
 				VM_NEXT();
 			}
 

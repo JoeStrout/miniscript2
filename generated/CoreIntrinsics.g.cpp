@@ -135,7 +135,7 @@ Double CoreIntrinsics::ParseNumericPrefix(String s) {
 Value CoreIntrinsics::ArgAsString(Value v,Context ctx) {
 	if (v.IsString()) return v;
 	if (v.IsNull()) return Value::make_string("");
-	return v.ToStringValue(ctx.vm);
+	return v.ToStringValue();
 }
 void CoreIntrinsics::AddIntrinsicToMap(Value map,String methodName) {
 	Intrinsic intr = Intrinsic::GetByName(methodName);
@@ -320,7 +320,7 @@ void CoreIntrinsics::Init() {
 	f.AddParam("s", Value::make_string(""), Boolean(true));
 	f.AddParam("delimiter", _EOL);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
-		String s = ctx.GetArg(0).ToStringValue(ctx.vm).AsCString();
+		String s = ctx.GetArg(0).ToStringValue().AsCString();
 		Value delimiterVal = ctx.GetArg(1);
 		Interpreter interp = ctx.vm.GetInterpreter();
 		if (!IsNull(interp) && !IsNull(interp.standardOutput())) {
@@ -369,7 +369,7 @@ void CoreIntrinsics::Init() {
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value msg = ctx.GetArg(0);
 		Value inner = ctx.GetArg(1);
-		if (!msg.IsString()) msg = msg.ToStringValue(ctx.vm);
+		if (!msg.IsString()) msg = msg.ToStringValue();
 		return IntrinsicResult(Value::make_error(msg, inner, ctx.vm.BuildStackTrace(), Value::Null));
 	});
 
@@ -388,7 +388,7 @@ void CoreIntrinsics::Init() {
 			ctx.vm.RaiseRuntimeError("err method called on non-error value");
 			return IntrinsicResult::Null;
 		}
-		if (!msg.IsString()) msg = msg.ToStringValue(ctx.vm);
+		if (!msg.IsString()) msg = msg.ToStringValue();
 		// Build the new error with self as __isa.  Then verify no cycle.
 		Value newErr = Value::make_error(msg, inner, ctx.vm.BuildStackTrace(), self);
 		// Walk chain from newErr to check for loop (if newErr appears again).
@@ -471,7 +471,7 @@ void CoreIntrinsics::Init() {
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
 		if (v.IsNull()) return IntrinsicResult(Value::make_string(""));
-		return IntrinsicResult(v.ToStringValue(ctx.vm));
+		return IntrinsicResult(v.ToStringValue());
 	});
 
 	// upper(self)
@@ -876,7 +876,7 @@ void CoreIntrinsics::Init() {
 				ctx.vm.RaiseRuntimeError("Index Error: string index {0} out of range", Value(index));
 				return IntrinsicResult::Null;
 			}
-			return IntrinsicResult(self.StringInsert(index, value, ctx.vm));
+			return IntrinsicResult(self.StringInsert(index, value));
 		}
 		return IntrinsicResult(ErrorTypes::TypeError("list or string", self));
 	});

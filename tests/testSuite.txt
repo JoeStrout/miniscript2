@@ -7273,38 +7273,43 @@ print val("hello")
 --------------------------------
 0
 ================================
-==== display: __isa pointing to built-in type map shows short name
+==== display: print and str show nested lists and maps in full, not by global name (#28)
 ================================
-x = {}
-x["__isa"] = list
-x["foo"] = 42
-print x
+a = [1, 2, 3]
+b = ["foo", a, "bar"]
+print b
+print [a, b]
+print str({"k": a})
+print "x" + b
 --------------------------------
-{"__isa": list, "foo": 42}
+["foo", [1, 2, 3], "bar"]
+[[1, 2, 3], ["foo", [1, 2, 3], "bar"]]
+{"k": [1, 2, 3]}
+x["foo", [1, 2, 3], "bar"]
 ================================
-==== display: __isa pointing to user global shows global name
+==== display: print shows an __isa map in full, not by global name
 ================================
 Animal = {"legs": 4}
 fido = new Animal
 print fido
 --------------------------------
-{"__isa": Animal}
+{"__isa": {"legs": 4}}
 ================================
-==== display: str() respects short names
+==== display: str() does not use short names
 ================================
 Animal = {"legs": 4}
 fido = new Animal
 print str(fido)
 --------------------------------
-{"__isa": Animal}
+{"__isa": {"legs": 4}}
 ================================
-==== display: nested maps use short names for __isa
+==== display: nested __isa maps also print in full
 ================================
 Animal = {"legs": 4}
 zoo = {"animals": [new Animal, new Animal]}
 print zoo
 --------------------------------
-{"animals": [{"__isa": Animal}, {"__isa": Animal}]}
+{"animals": [{"__isa": {"legs": 4}}, {"__isa": {"legs": 4}}]}
 ================================
 ================================================================================
 ==== SECTION: GC INTRINSIC
@@ -7487,18 +7492,14 @@ print intrinsics.hasIndex("print")
 list.second = function; return self[1]; end function
 print [5, 6].second
 print list.hasIndex("second")
-print [list, string, map, number, funcRef, error]
 reset
 print list.hasIndex("second")
 print [5, 6] isa list
-print [list, string, map, number, funcRef, error]
 --------------------------------
 6
 1
-[list, string, map, number, funcRef, error]
 0
 1
-[list, string, map, number, funcRef, error]
 ==== bitAnd basic cases
 ================================
 print bitAnd(12, 10)

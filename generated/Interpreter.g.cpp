@@ -309,7 +309,9 @@ void InterpreterStorage::RunREPLSlice(double timeLimit) {
 		if (!result.IsNull()) {
 			lastImplicitResult = result;
 			if (!IsNull(implicitOutput)) {
-				implicitOutput(StringUtils::Format("{0}", result), Boolean(true));
+				// Pass the VM so that nested lists and maps assigned to globals
+				// display by name, as in MiniScript 1.x (print and str do not).
+				implicitOutput(result.ToString(vm), Boolean(true));
 			}
 		}
 	}

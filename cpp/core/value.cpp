@@ -746,12 +746,12 @@ Value Value::value_current_stack_trace() {
 // ── Arithmetic slow paths (see the fast paths in value.h) ───────────────
 // Reached only when the operands are not both numbers.
 
-Value value_add_slow(Value a, Value b, void* vm) {
+Value value_add_slow(Value a, Value b) {
     if (a.IsError()) return a;
     if (b.IsError()) return b;
     if (a.IsString()) {
         if (b.IsNull()) return a;
-        Value bStr = b.IsString() ? b : b.ToStringValue(vm);
+        Value bStr = b.IsString() ? b : b.ToStringValue();
         // Overflow-safe check that the concatenation won't exceed the limit.
         if (a.Length() > Value::MAX_COLLECTION_SIZE - bStr.Length()) {
             return value_make_runtime_error("string too large (exceeds maximum size)");
@@ -759,7 +759,7 @@ Value value_add_slow(Value a, Value b, void* vm) {
         return string_concat(a, bStr);
     } else if (b.IsString()) {
         if (a.IsNull()) return b;
-        Value aStr = a.ToStringValue(vm);
+        Value aStr = a.ToStringValue();
         if (aStr.Length() > Value::MAX_COLLECTION_SIZE - b.Length()) {
             return value_make_runtime_error("string too large (exceeds maximum size)");
         }

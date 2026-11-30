@@ -204,7 +204,7 @@ typedef struct Value {
     static double AbsClamp01(double d);
 
     double        ToFuzzyBool() const;
-    Value         Add(Value b, void* vm = nullptr) const;
+    Value         Add(Value b) const;
     Value         Pow(Value b) const;
     Value         And(Value b) const;
     Value         Or(Value b) const;
@@ -229,7 +229,7 @@ typedef struct Value {
     int           Compare(Value b) const;
     Value         Split(Value delimiter) const;
     Value         Replace(Value from, Value to) const;
-    Value         StringInsert(int index, Value value, void* vm = nullptr) const;
+    Value         StringInsert(int index, Value value) const;
     Value         Upper() const;
     Value         Lower() const;
     static Value  string_from_code_point(int codePoint);
@@ -559,16 +559,16 @@ void set_stack_trace_hook(StackTraceFn fn);
 // function, and inlined cold paths there cost register allocation and code
 // layout in every hot handler.  A number is never an error, so testing for
 // numbers first gives the same results as testing for errors first.
-Value value_add_slow(Value a, Value b, void* vm);
+Value value_add_slow(Value a, Value b);
 Value value_sub_slow(Value a, Value b);
 Value value_mult_slow(Value a, Value b);
 Value value_div_slow(Value a, Value b);
 Value value_mod_slow(Value a, Value b);
 Value value_pow_slow(Value a, Value b);
 
-inline Value Value::Add(Value b, void* vm) const {
+inline Value Value::Add(Value b) const {
     if (IsNumber() && b.IsNumber()) return Value(AsDouble() + b.AsDouble());
-    return value_add_slow(*this, b, vm);
+    return value_add_slow(*this, b);
 }
 
 inline Value operator-(Value a, Value b) {

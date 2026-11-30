@@ -568,14 +568,14 @@ public readonly struct Value {
 
 	// ==== ARITHMETIC =========================================================
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Value Add(Value b, VM vm = null) {
+	public Value Add(Value b) {
 		Value a = this;
 		if (a.IsError()) return a;
 		if (b.IsError()) return b;
 		if (a.IsNumber() && b.IsNumber()) return new Value(a.AsDouble() + b.AsDouble());
 		if (a.IsString()) {
 			if (b.IsNull()) return a;
-			Value bStr = b.IsString() ? b : make_string(b.ToString(vm));
+			Value bStr = b.IsString() ? b : make_string(b.ToString(null));
 			// Overflow-safe check that the concatenation won't exceed the limit.
 			if (a.Length() > MAX_COLLECTION_SIZE - bStr.Length()) {
 				return value_make_runtime_error("string too large (exceeds maximum size)");
@@ -583,7 +583,7 @@ public readonly struct Value {
 			return a.StringConcat(bStr);
 		} else if (b.IsString()) {
 			if (a.IsNull()) return b;
-			Value aStr = make_string(a.ToString(vm));
+			Value aStr = make_string(a.ToString(null));
 			if (aStr.Length() > MAX_COLLECTION_SIZE - b.Length()) {
 				return value_make_runtime_error("string too large (exceeds maximum size)");
 			}
@@ -1541,10 +1541,10 @@ public readonly struct Value {
 		return make_string(s.Replace(fromStr, to.GetStringValue()));
 	}
 
-	public Value StringInsert(int index, Value value, VM vm = null) {
+	public Value StringInsert(int index, Value value) {
 		if (!IsString()) return this;
 		string s = GetStringValue();
-		string insertStr = value.ToString(vm);
+		string insertStr = value.ToString(null);
 		int len = CodePointLen(s);
 		if (index < 0) index += len + 1;
 		if (index < 0) index = 0;

@@ -80,7 +80,7 @@ tools/build.sh cpp off  # Force switch-based
 - **Memory management:** runtime Values are handled by the custom mark/sweep GC and need no protection in ordinary code (there is no `GC_PROTECT`; the old shadow stack is gone).  Use `AddRoot`/`RetainValue` only for a Value that must outlive its natural reachability, and `shared_ptr` for host app data.  See [MEMORY_SYSTEMS.md](notes/MEMORY_SYSTEMS.md).
 - **Coding standards:** See [CS_CODING_STANDARDS.md](notes/CS_CODING_STANDARDS.md).
 
-In general, do not use the transpiler unless instructed otherwise, as it is token-expensive and is more the user's purview.  Do most edits in the C# code only, and notify the user when it's ready for transpilation and testing on the C++ side.  If you are instructed to transpile and test, use `tools/build.sh transpile` followed by - **Transpile after C# changes:** `tools/build.sh cpp`.
+**Transpiling is fine to run.**  The transpiler is now fast, so run it whenever needed, and generally do so after working on the C# code: `tools/build.sh transpile`, then `tools/build.sh cpp`, then test the C++ build (`./build/cpp/miniscript --test`) as well as the C# one.
 
 ## Communication Style
 

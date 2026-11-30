@@ -36,6 +36,8 @@ const Int32 VMVis::RegisterDisplayColumn = 35;
 const Int32 VMVis::CallStackDisplayColumn = 70;
 VMVis::VMVis(VM vm) {
 	_vm = vm;
+	_screenWidth = 0;
+	_screenHeight = 0;
 	UpdateScreenSize();
 }
 void VMVis::UpdateScreenSize() {

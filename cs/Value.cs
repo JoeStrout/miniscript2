@@ -192,7 +192,7 @@ public readonly struct Value {
 		if (IsTinyString()) {
 			int len = TinyLen();
 			if (len <= 4) {
-				return FromBits((_u & ~0xFFUL) | (ulong)(len + 1) | (0x3DUL << (8 * (len + 1))));
+				return FromBits((_u & ~0xFFUL) | (uint)(len + 1) | (0x3DUL << (8 * (len + 1))));
 			}
 		}
 		return make_string(GetStringValue() + "=");

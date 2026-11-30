@@ -1886,6 +1886,7 @@ void ShellIntrinsics::Init() {
 		List<String> libDirs = SplitImportPath(searchPath);
 		// Find and read the module source file.
 		String source = "";
+		String sourceName = "";	// where it was found, *before* variable expansion
 		Boolean found = Boolean(false);
 		for (Int32 i = 0; i < libDirs.Count(); i++) {
 			String dir = libDirs[i];
@@ -1895,6 +1896,7 @@ void ShellIntrinsics::Init() {
 			String src = TryReadSource(path);
 			if (src.LengthB() == 0) continue;
 			source = src;
+			sourceName = dir + libname + ".ms";
 			found = Boolean(true);
 			break;
 		}
@@ -1903,7 +1905,7 @@ void ShellIntrinsics::Init() {
 		}
 		// Parse and compile the module to its @main FuncDef.
 		Value compileErr;
-		FuncDef moduleMain = Interpreter::CompileToFunc(source, libname + ".ms", &compileErr);
+		FuncDef moduleMain = Interpreter::CompileToFunc(source, sourceName, &compileErr);
 		if (IsNull(moduleMain)) {
 			// Return the error as our result: as a bare statement (the usual
 			// form) the discarded value halts the program via ERRCHK, while
@@ -1912,7 +1914,7 @@ void ShellIntrinsics::Init() {
 			// location (added by DescribeError) is the import site.
 			if (!compileErr.IsNull()) {
 				String where = ErrorTypes::ErrorLocation(compileErr);
-				if (where == "") where = libname + ".ms";
+				if (where == "") where = sourceName;
 				return IntrinsicResult(ErrorTypes::CompilerError(StringUtils::Format(
 					"in {0}: {1}", where, compileErr.Message()), compileErr));
 			}

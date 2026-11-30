@@ -1503,7 +1503,10 @@ void CoreIntrinsics::Init() {
 	f.AddParam("obj", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
-		return IntrinsicResult(Value(v.Hash()));
+		// Report the hash as unsigned, as C++ does (rather than as a negative number
+		// whenever the top bit is set).  The hash itself is arbitrary: consistent
+		// within a run, but not guaranteed across runs, versions, or platforms.
+		return IntrinsicResult(Value((UInt32)v.Hash()));
 	});
 
 	// refEquals(a, b)

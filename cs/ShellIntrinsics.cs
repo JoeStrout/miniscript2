@@ -2632,6 +2632,7 @@ public static class ShellIntrinsics {
 			List<String> libDirs = SplitImportPath(searchPath);
 			// Find and read the module source file.
 			String source = "";
+			String sourceName = "";	// where it was found, *before* variable expansion
 			Boolean found = false;
 			for (Int32 i = 0; i < libDirs.Count; i++) {
 				String dir = libDirs[i];
@@ -2641,6 +2642,7 @@ public static class ShellIntrinsics {
 				String src = TryReadSource(path);
 				if (src == null) continue; // CPP: if (src.LengthB() == 0) continue;
 				source = src;
+				sourceName = dir + libname + ".ms";
 				found = true;
 				break;
 			}
@@ -2649,7 +2651,7 @@ public static class ShellIntrinsics {
 			}
 			// Parse and compile the module to its @main FuncDef.
 			Value compileErr;
-			FuncDef moduleMain = Interpreter.CompileToFunc(source, libname + ".ms", out compileErr);
+			FuncDef moduleMain = Interpreter.CompileToFunc(source, sourceName, out compileErr);
 			if (moduleMain == null) {
 				// Return the error as our result: as a bare statement (the usual
 				// form) the discarded value halts the program via ERRCHK, while
@@ -2658,7 +2660,7 @@ public static class ShellIntrinsics {
 				// location (added by DescribeError) is the import site.
 				if (!compileErr.IsNull()) {
 					String where = ErrorTypes.ErrorLocation(compileErr);
-					if (where == "") where = libname + ".ms";
+					if (where == "") where = sourceName;
 					return new IntrinsicResult(ErrorTypes.CompilerError(StringUtils.Format(
 						"in {0}: {1}", where, compileErr.Message()), compileErr));
 				}

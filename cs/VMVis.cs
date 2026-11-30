@@ -39,12 +39,14 @@ public struct VMVis {
 	private const Int32 RegisterDisplayColumn = 35;
 	private const Int32 CallStackDisplayColumn = 70;
 
-	private Int32 _screenWidth = 0;
-	private Int32 _screenHeight = 0;
+	private Int32 _screenWidth;
+	private Int32 _screenHeight;
 	private VM _vm;
 	
 	public VMVis(VM vm) {
 		_vm = vm;
+		_screenWidth = 0;
+		_screenHeight = 0;
 		UpdateScreenSize();
 	}
 

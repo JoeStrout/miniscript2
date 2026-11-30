@@ -23,8 +23,8 @@ struct VMVis {
 	private: static const Int32 CodeDisplayColumn;
 	private: static const Int32 RegisterDisplayColumn;
 	private: static const Int32 CallStackDisplayColumn;
-	private: Int32 _screenWidth = 0;
-	private: Int32 _screenHeight = 0;
+	private: Int32 _screenWidth;
+	private: Int32 _screenHeight;
 	private: VM _vm;
 	
 

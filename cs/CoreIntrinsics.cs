@@ -1611,7 +1611,10 @@ public static class CoreIntrinsics {
 		f.AddParam("obj", Value.Null, true);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value v = ctx.GetArg(0);
-			return new IntrinsicResult(new Value(v.Hash()));
+			// Report the hash as unsigned, as C++ does (rather than as a negative number
+			// whenever the top bit is set).  The hash itself is arbitrary: consistent
+			// within a run, but not guaranteed across runs, versions, or platforms.
+			return new IntrinsicResult(new Value((UInt32)v.Hash()));
 		};
 
 		// refEquals(a, b)

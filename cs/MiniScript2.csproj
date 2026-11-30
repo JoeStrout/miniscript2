@@ -2,7 +2,11 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net6.0</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- C# 9 is the newest language version Unity supports; keep the core Unity-compatible. -->
+    <LangVersion>9.0</LangVersion>
+    <!-- Run on whatever newer .NET runtime is installed. -->
+    <RollForward>Major</RollForward>
     <AssemblyName>miniscript</AssemblyName>
   </PropertyGroup>
 

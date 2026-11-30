@@ -154,6 +154,14 @@ public class VM {
 	public Int32 BaseIndex { get; private set; }
 	public Value Error { get; private set; }
 
+	// Total instructions this VM has executed since Reset: in Run, and in any
+	// nested RunFunction.  Run(maxCycles) can stop before using its whole slice
+	// (a yield, a pending intrinsic, or the end of the program), so a host that
+	// time-slices or budgets scripts should read this before and after a Run
+	// rather than assume the full slice was used.  The count is kept at the
+	// exits of the run loop, so it costs nothing per instruction.
+	public Int64 CyclesExecuted { get; private set; }
+
 	// Set by the `exit` intrinsic: this run has asked its host to shut down,
 	// and with what result code.  Per-VM rather than a host-side static because
 	// a process can have several interpreters running at once -- a REPL driving
@@ -1064,6 +1072,7 @@ public class VM {
 		Error = Value.Null;
 		ExitRequested = false;
 		ExitCode = 0;
+		CyclesExecuted = 0;
 		pendingSelf = Value.Null;
 		pendingSuper = Value.Null;
 		hasPendingContext = false;
@@ -1641,6 +1650,11 @@ public class VM {
 
 		UInt32 cyclesLeft = maxCycles;
 		if (maxCycles == 0) cyclesLeft--;  // wraps to MAX_UINT32
+		// What this run may still execute, before cyclesLeft counts down.  Every
+		// exit adds (cycleBudget - cyclesLeft) to CyclesExecuted.  A site that stops
+		// the run early by zeroing cyclesLeft first subtracts what was left from
+		// cycleBudget, so the count stays exact without any per-instruction cost.
+		UInt32 cycleBudget = cyclesLeft;
 
 		// Reusable Value variables (declared outside loop for GC safety in C++)
 		// ToDo: see if we can reduce these to a more reasonable number.
@@ -1673,10 +1687,12 @@ public class VM {
 			// composited mid-frame.
 			if (yielding) {
 				SaveState(pc, baseIndex, currentFunc);
+				CyclesExecuted += cycleBudget - cyclesLeft;
 				return Value.Null;
 			}
 			if (cyclesLeft == 0) {
 				SaveState(pc, baseIndex, currentFunc);
+				CyclesExecuted += cycleBudget - cyclesLeft;
 				return Value.Null;
 			}
 			cyclesLeft--;
@@ -1684,6 +1700,8 @@ public class VM {
 			if (pc >= codeCount) {
 				IsRunning = false;
 				SaveState(pc, baseIndex, currentFunc);
+				// (Not an instruction: give back the cycle we just took for it.)
+				CyclesExecuted += cycleBudget - cyclesLeft - 1;
 				return Value.Null;
 			}
 
@@ -1799,6 +1817,7 @@ public class VM {
 								SwitchFrame(currentFunc, baseIndex, ref curFunc, ref codeCount, ref curCode, ref curConstants, ref localStack); // CPP:
 								// CPP: SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 							} else {
+								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
 							}
 						} else if (status == 0) {
@@ -1875,6 +1894,7 @@ public class VM {
 								SwitchFrame(currentFunc, baseIndex, ref curFunc, ref codeCount, ref curCode, ref curConstants, ref localStack); // CPP:
 								// CPP: SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 							} else {
+								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
 							}
 						} else if (status == 0) {
@@ -2251,6 +2271,7 @@ public class VM {
 								SwitchFrame(currentFunc, baseIndex, ref curFunc, ref codeCount, ref curCode, ref curConstants, ref localStack); // CPP:
 								// CPP: SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 							} else {
+								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
 							}
 						} else if (status == 0) {
@@ -2536,12 +2557,14 @@ public class VM {
 					Int32 callPC = pc + argCount;
 					if (callPC >= codeCount) {
 						RaiseRuntimeError("ARGBLK: CALL instruction out of range");
+						CyclesExecuted += cycleBudget - cyclesLeft;
 						return Value.Null;
 					}
 					UInt32 callInstruction = curCode[callPC];
 					Opcode callOp = (Opcode)BytecodeUtil.OP(callInstruction);
 					if (callOp != Opcode.CALL_rA_rB_rC) {
 						RaiseRuntimeError("ARGBLK must be followed by CALL");
+						CyclesExecuted += cycleBudget - cyclesLeft;
 						return Value.Null;
 					}
 
@@ -2558,6 +2581,7 @@ public class VM {
 						if (argCount > 0) {
 							RaiseRuntimeError(StringUtils.Format("Can't invoke type '{0}' as a function with arguments",
 											  valC.TypeName()));
+							CyclesExecuted += cycleBudget - cyclesLeft;
 							return Value.Null;
 						}
 						localStack[a] = valC;
@@ -2571,6 +2595,7 @@ public class VM {
 					FuncDef callee = valC.FunctionDef();
 					if (callee == null) {
 						RaiseRuntimeError("ARGBLK/CALL: Invalid function reference");
+						CyclesExecuted += cycleBudget - cyclesLeft;
 						return Value.Null;
 					}
 					Int32 calleeBase = baseIndex + b;
@@ -2581,10 +2606,16 @@ public class VM {
 					Int32 selfParam = SelfParamOffset(callee);
 					// Bounds-check the callee frame BEFORE writing any arguments or
 					// defaults into it (otherwise deep recursion writes out of range).
-					if (!EnsureFrame(calleeBase, callee.MaxRegs)) return Value.Null;
+					if (!EnsureFrame(calleeBase, callee.MaxRegs)) {
+						CyclesExecuted += cycleBudget - cyclesLeft;
+						return Value.Null;
+					}
 					Int32 nextPC = ProcessArguments(argCount, selfParam, pc, baseIndex, calleeBase, callee,
 					  curFunc.Code); // CPP: curFuncRaw->Code);
-					if (nextPC < 0) return Value.Null; // Error already raised
+					if (nextPC < 0) { // Error already raised
+						CyclesExecuted += cycleBudget - cyclesLeft;
+						return Value.Null;
+					}
 					if (selfParam > 0) {
 						stack[calleeBase + 1] = pendingSelf;
 						names[calleeBase + 1] = Value.selfString;
@@ -2609,6 +2640,7 @@ public class VM {
 								SwitchFrame(currentFunc, baseIndex, ref curFunc, ref codeCount, ref curCode, ref curConstants, ref localStack); // CPP:
 								// CPP: SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 							} else {
+								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
 							}
 						}
@@ -2737,6 +2769,7 @@ public class VM {
 								SwitchFrame(currentFunc, baseIndex, ref curFunc, ref codeCount, ref curCode, ref curConstants, ref localStack); // CPP:
 								// CPP: SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 							} else {
+								cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 								cyclesLeft = 0;
 							}
 						}
@@ -3031,6 +3064,7 @@ public class VM {
 							SwitchFrame(currentFunc, baseIndex, ref curFunc, ref codeCount, ref curCode, ref curConstants, ref localStack); // CPP:
 							// CPP: SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 						} else {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
 						}
 					} else if (status == 0) {
@@ -3090,6 +3124,7 @@ public class VM {
 					if (_hasPendingManualCall && callStackTop == _pendingManualCallDepth - 1) {
 						ManualCallResult = val;
 						_hasPendingManualCall = false;
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 						cyclesLeft = 0;
 					}
 
@@ -3097,6 +3132,7 @@ public class VM {
 						// We just popped @main's frame — execution is complete.
 						SaveState(pc, baseIndex, currentFunc);
 						IsRunning = false;
+						CyclesExecuted += cycleBudget - cyclesLeft;
 						return val;
 					}
 
@@ -3154,6 +3190,7 @@ public class VM {
 				default:
 					IOHelper.Print("Unknown opcode");
 					SaveState(pc, baseIndex, currentFunc);
+					CyclesExecuted += cycleBudget - cyclesLeft;
 					return Value.Null;
 			}
 //*** END CS_ONLY ***
@@ -3162,6 +3199,7 @@ public class VM {
 		
 		// Save state after loop exit (e.g. from error condition)
 		SaveState(pc, baseIndex, currentFunc);
+		CyclesExecuted += cycleBudget - cyclesLeft;
 		return Value.Null;
 	}
 

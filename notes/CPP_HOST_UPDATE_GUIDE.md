@@ -120,6 +120,19 @@ main loop needs only the `->` → `.` change:
 if (!interp.Done()) interp.RunUntilDone(0.1, true);
 ```
 
+### Counting instructions: `CyclesExecuted()`
+
+`vm.Run(maxCycles)` can stop before it uses its whole slice: on a yield, a
+pending intrinsic, or the end of the program.  `vm.CyclesExecuted()` is the
+total number of instructions the VM has actually executed since its last
+`Reset` (including any nested `RunFunction`), so a host that budgets or
+time-slices scripts should take the difference around each `Run`:
+```cpp
+Int64 before = vm.CyclesExecuted();
+vm.Run(slice);
+budgetLeft -= vm.CyclesExecuted() - before;
+```
+
 ### Host metadata
 
 Set your host identity before the first use of the `version` intrinsic, as in

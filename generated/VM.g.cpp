@@ -720,6 +720,7 @@ void VMStorage::Reset(List<FuncDef> allFunctions,Globals globals) {
 	Error = Value::Null;
 	ExitRequested = Boolean(false);
 	ExitCode = 0;
+	CyclesExecuted = 0;
 	pendingSelf = Value::Null;
 	pendingSuper = Value::Null;
 	hasPendingContext = Boolean(false);
@@ -1191,6 +1192,11 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 
 	UInt32 cyclesLeft = maxCycles;
 	if (maxCycles == 0) cyclesLeft--;  // wraps to MAX_UINT32
+	// What this run may still execute, before cyclesLeft counts down.  Every
+	// exit adds (cycleBudget - cyclesLeft) to CyclesExecuted.  A site that stops
+	// the run early by zeroing cyclesLeft first subtracts what was left from
+	// cycleBudget, so the count stays exact without any per-instruction cost.
+	UInt32 cycleBudget = cyclesLeft;
 
 	// Reusable Value variables (declared outside loop for GC safety in C++)
 	// ToDo: see if we can reduce these to a more reasonable number.
@@ -1221,10 +1227,12 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 		// composited mid-frame.
 		if (yielding) {
 			SaveState(pc, baseIndex, currentFunc);
+			CyclesExecuted += cycleBudget - cyclesLeft;
 			return Value::Null;
 		}
 		if (cyclesLeft == 0) {
 			SaveState(pc, baseIndex, currentFunc);
+			CyclesExecuted += cycleBudget - cyclesLeft;
 			return Value::Null;
 		}
 		cyclesLeft--;
@@ -1232,6 +1240,8 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 		if (pc >= codeCount) {
 			IsRunning = Boolean(false);
 			SaveState(pc, baseIndex, currentFunc);
+			// (Not an instruction: give back the cycle we just took for it.)
+			CyclesExecuted += cycleBudget - cyclesLeft - 1;
 			return Value::Null;
 		}
 
@@ -1346,6 +1356,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 							currentFunc = CurrentFunction;
 							SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 						} else {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
 						}
 					} else if (status == 0) {
@@ -1420,6 +1431,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 							currentFunc = CurrentFunction;
 							SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 						} else {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
 						}
 					} else if (status == 0) {
@@ -1794,6 +1806,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 							currentFunc = CurrentFunction;
 							SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 						} else {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
 						}
 					} else if (status == 0) {
@@ -2078,12 +2091,14 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 				Int32 callPC = pc + argCount;
 				if (callPC >= codeCount) {
 					RaiseRuntimeError("ARGBLK: CALL instruction out of range");
+					CyclesExecuted += cycleBudget - cyclesLeft;
 					return Value::Null;
 				}
 				UInt32 callInstruction = curCode[callPC];
 				Opcode callOp = (Opcode)BytecodeUtil::OP(callInstruction);
 				if (callOp != Opcode::CALL_rA_rB_rC) {
 					RaiseRuntimeError("ARGBLK must be followed by CALL");
+					CyclesExecuted += cycleBudget - cyclesLeft;
 					return Value::Null;
 				}
 
@@ -2100,6 +2115,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					if (argCount > 0) {
 						RaiseRuntimeError(StringUtils::Format("Can't invoke type '{0}' as a function with arguments",
 										  valC.TypeName()));
+						CyclesExecuted += cycleBudget - cyclesLeft;
 						return Value::Null;
 					}
 					localStack[a] = valC;
@@ -2113,6 +2129,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 				FuncDef callee = valC.FunctionDef();
 				if (IsNull(callee)) {
 					RaiseRuntimeError("ARGBLK/CALL: Invalid function reference");
+					CyclesExecuted += cycleBudget - cyclesLeft;
 					return Value::Null;
 				}
 				Int32 calleeBase = baseIndex + b;
@@ -2123,10 +2140,16 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 				Int32 selfParam = SelfParamOffset(callee);
 				// Bounds-check the callee frame BEFORE writing any arguments or
 				// defaults into it (otherwise deep recursion writes out of range).
-				if (!EnsureFrame(calleeBase, callee.MaxRegs())) return Value::Null;
+				if (!EnsureFrame(calleeBase, callee.MaxRegs())) {
+					CyclesExecuted += cycleBudget - cyclesLeft;
+					return Value::Null;
+				}
 				Int32 nextPC = ProcessArguments(argCount, selfParam, pc, baseIndex, calleeBase, callee,
 				  curFuncRaw->Code);
-				if (nextPC < 0) return Value::Null; // Error already raised
+				if (nextPC < 0) { // Error already raised
+					CyclesExecuted += cycleBudget - cyclesLeft;
+					return Value::Null;
+				}
 				if (selfParam > 0) {
 					stack[calleeBase + 1] = pendingSelf;
 					names[calleeBase + 1] = Value::selfString;
@@ -2150,6 +2173,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 							currentFunc = CurrentFunction;
 							SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 						} else {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
 						}
 					}
@@ -2275,6 +2299,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 							currentFunc = CurrentFunction;
 							SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 						} else {
+							cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 							cyclesLeft = 0;
 						}
 					}
@@ -2567,6 +2592,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 						currentFunc = CurrentFunction;
 						SwitchFrame(currentFunc, baseIndex, curFuncRaw, codeCount, curCode, curConstants, localStack);
 					} else {
+						cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 						cyclesLeft = 0;
 					}
 				} else if (status == 0) {
@@ -2625,6 +2651,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 				if (_hasPendingManualCall && callStackTop == _pendingManualCallDepth - 1) {
 					ManualCallResult = val;
 					_hasPendingManualCall = Boolean(false);
+					cycleBudget -= cyclesLeft;  // stop now, but keep the count exact
 					cyclesLeft = 0;
 				}
 
@@ -2632,6 +2659,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 					// We just popped @main's frame — execution is complete.
 					SaveState(pc, baseIndex, currentFunc);
 					IsRunning = Boolean(false);
+					CyclesExecuted += cycleBudget - cyclesLeft;
 					return val;
 				}
 
@@ -2689,6 +2717,7 @@ Value VMStorage::RunInner(UInt32 maxCycles) {
 	
 	// Save state after loop exit (e.g. from error condition)
 	SaveState(pc, baseIndex, currentFunc);
+	CyclesExecuted += cycleBudget - cyclesLeft;
 	return Value::Null;
 }
 bool VMStorage::GrowStack(Int32 neededSlots) {

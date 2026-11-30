@@ -226,6 +226,10 @@ class UnitTests {
 	// comparisons) so that a stray exit in any of them is caught here.
 	public: static Boolean TestRunWithoutYield();
 
+	// VM.CyclesExecuted counts the instructions actually executed, however Run
+	// stopped: a full slice, a yield, or the end of the program.  Issue #35.
+	public: static Boolean TestCyclesExecuted();
+
 	// A property setter that arrives in a host dictionary has to be noticed as
 	// the map is born (GCMap.SeedOrder): the host's stores never pass the VM's
 	// assignment path, so a setter nobody noticed would be silently dead -- it

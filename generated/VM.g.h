@@ -80,6 +80,7 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	public: Boolean IsRunning;
 	public: Int32 BaseIndex;
 	public: Value Error;
+	public: Int64 CyclesExecuted;
 	public: Boolean ExitRequested;
 	public: Int32 ExitCode;
 	private: Boolean _errorStackPending = Boolean(false);
@@ -103,6 +104,13 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	// stack from growing without bound (or overflowing Int32 when doubling).
 
 	// Execution state (persistent across RunSteps calls)
+
+	// Total instructions this VM has executed since Reset: in Run, and in any
+	// nested RunFunction.  Run(maxCycles) can stop before using its whole slice
+	// (a yield, a pending intrinsic, or the end of the program), so a host that
+	// time-slices or budgets scripts should read this before and after a Run
+	// rather than assume the full slice was used.  The count is kept at the
+	// exits of the run loop, so it costs nothing per instruction.
 
 	// Set by the `exit` intrinsic: this run has asked its host to shut down,
 	// and with what result code.  Per-VM rather than a host-side static because
@@ -707,6 +715,8 @@ struct VM {
 	public: void set_BaseIndex(Int32 _v);
 	public: Value Error();
 	public: void set_Error(Value _v);
+	public: Int64 CyclesExecuted();
+	public: void set_CyclesExecuted(Int64 _v);
 	public: Boolean ExitRequested();
 	public: void set_ExitRequested(Boolean _v);
 	public: Int32 ExitCode();
@@ -735,6 +745,13 @@ struct VM {
 	// stack from growing without bound (or overflowing Int32 when doubling).
 
 	// Execution state (persistent across RunSteps calls)
+
+	// Total instructions this VM has executed since Reset: in Run, and in any
+	// nested RunFunction.  Run(maxCycles) can stop before using its whole slice
+	// (a yield, a pending intrinsic, or the end of the program), so a host that
+	// time-slices or budgets scripts should read this before and after a Run
+	// rather than assume the full slice was used.  The count is kept at the
+	// exits of the run loop, so it costs nothing per instruction.
 
 	// Set by the `exit` intrinsic: this run has asked its host to shut down,
 	// and with what result code.  Per-VM rather than a host-side static because
@@ -1329,6 +1346,8 @@ inline Int32 VM::BaseIndex() { return get()->BaseIndex; }
 inline void VM::set_BaseIndex(Int32 _v) { get()->BaseIndex = _v; }
 inline Value VM::Error() { return get()->Error; }
 inline void VM::set_Error(Value _v) { get()->Error = _v; }
+inline Int64 VM::CyclesExecuted() { return get()->CyclesExecuted; }
+inline void VM::set_CyclesExecuted(Int64 _v) { get()->CyclesExecuted = _v; }
 inline Boolean VM::ExitRequested() { return get()->ExitRequested; }
 inline void VM::set_ExitRequested(Boolean _v) { get()->ExitRequested = _v; }
 inline Int32 VM::ExitCode() { return get()->ExitCode; }

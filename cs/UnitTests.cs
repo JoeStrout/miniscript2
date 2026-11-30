@@ -2292,6 +2292,73 @@ public static class UnitTests {
 		return ok;
 	}
 
+	// VM.CyclesExecuted counts the instructions actually executed, however Run
+	// stopped: a full slice, a yield, or the end of the program.  Issue #35.
+	public static Boolean TestCyclesExecuted() {
+		Boolean ok = true;
+
+		// Straight-line code runs each instruction of @main exactly once.
+		Interpreter interp = new Interpreter("x = 1\ny = x + 2\nz = [x, y]\n");
+		interp.Compile();
+		Int32 codeLen = interp.vm.CurrentFunction.Code.Count;
+		ok = Assert(interp.vm.CyclesExecuted == 0, "CyclesExecuted should be 0 after Reset") && ok;
+		interp.vm.Run();
+		ok = Assert(!interp.vm.IsRunning, "cycle test 1 should run to completion") && ok;
+		ok = Assert(interp.vm.CyclesExecuted == codeLen,
+			StringUtils.Format("straight-line @main of {0} instructions should count {0}, got {1}",
+				codeLen, interp.vm.CyclesExecuted)) && ok;
+
+		// A program with calls, a loop and a yield: run it unsliced, then in small
+		// slices, and the totals must agree.  Each slice counts at most its size,
+		// and exactly its size unless it stopped early (a yield or the end).
+		String source = new String("f = function(x)\n\treturn x * 2\nend function\n");
+		source += "total = 0\nfor i in range(1, 50)\n\ttotal = total + f(i)\nend for\n";
+		source += "yield\ntotal = total + 1\n";
+		interp = new Interpreter(source);
+		interp.Compile();
+		while (interp.vm.IsRunning) {
+			interp.vm.yielding = false;
+			interp.vm.Run();
+		}
+		ok = Assert(interp.vm.Error.IsNull(), "cycle test 2 should not error") && ok;
+		Int64 fullCount = interp.vm.CyclesExecuted;
+		ok = Assert(fullCount > 200, StringUtils.Format("cycle test 2 should take over 200 instructions, got {0}", fullCount)) && ok;
+
+		interp = new Interpreter(source);
+		interp.Compile();
+		Int32 shortSlices = 0;
+		while (interp.vm.IsRunning) {
+			Int64 before = interp.vm.CyclesExecuted;
+			interp.vm.Run(7);
+			Int64 used = interp.vm.CyclesExecuted - before;
+			ok = Assert(used <= 7, StringUtils.Format("a 7-cycle slice counted {0}", used)) && ok;
+			if (interp.vm.yielding || !interp.vm.IsRunning) {
+				if (used < 7) shortSlices++;
+				interp.vm.yielding = false;
+			} else {
+				ok = Assert(used == 7, StringUtils.Format("an uninterrupted 7-cycle slice counted {0}", used)) && ok;
+			}
+		}
+		ok = Assert(interp.vm.CyclesExecuted == fullCount,
+			StringUtils.Format("sliced total {0} should equal unsliced total {1}", interp.vm.CyclesExecuted, fullCount)) && ok;
+		ok = Assert(shortSlices >= 1, "the yield (or the end) should have cut at least one slice short") && ok;
+
+		// RunFunction's instructions count too.
+		Int64 beforeCall = interp.vm.CyclesExecuted;
+		List<Value> args = new List<Value>();
+		args.Add(new Value(3));
+		Value r = interp.RunFunction(interp.GetGlobalValue("f"), args);
+		ok = Assert(r == new Value(6), "RunFunction(f, [3]) should give 6") && ok;
+		ok = Assert(interp.vm.CyclesExecuted > beforeCall, "RunFunction should add to CyclesExecuted") && ok;
+
+		// Reset (here via Restart, which reuses the VM) clears the count.
+		interp.Restart();
+		ok = Assert(interp.vm.CyclesExecuted == 0, "CyclesExecuted should be 0 after Restart") && ok;
+
+		if (!ok) IOHelper.Print("TestCyclesExecuted FAILED");
+		return ok;
+	}
+
 	// A property setter that arrives in a host dictionary has to be noticed as
 	// the map is born (GCMap.SeedOrder): the host's stores never pass the VM's
 	// assignment path, so a setter nobody noticed would be silently dead -- it
@@ -2402,6 +2469,7 @@ public static class UnitTests {
 			&& TestSpilledLocals()
 			&& TestStackGrowth()
 			&& TestRunWithoutYield()
+			&& TestCyclesExecuted()
 			&& TestGCHandle()
 			&& TestGCSlotTrim()
 			&& TestGCAllocTrigger();

@@ -686,7 +686,10 @@ destructor-on-last-release; do your `fclose`/`free`/`delete` there.
 If the handle owns a sizeable buffer, pass its size as a third argument,
 `Value::NewHandle(ptr, finalizer, bytes)`.  Those bytes then count toward the
 GC's byte trigger (so a script making many large buffers is collected promptly)
-and toward the memory use and limit of the VM that holds the handle.  (If you only
+and toward the memory use and limit of the VM that holds the handle.  If the
+host later resizes that buffer, report the new size with
+`h.SetHandleBytes(newBytes)`; growth counts as an allocation, and the
+VM's memory use reflects the new size as of the next collection.  (If you only
 need to stash a raw pointer as data — not own a resource — you can still just
 store it as a number, e.g. `Value((double)(intptr_t)ptr)`.)
 

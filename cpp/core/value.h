@@ -195,9 +195,12 @@ typedef struct Value {
     // HandlePtr returns the wrapped pointer (or null if this is not a handle).
     // bytes, if given, is how much host memory ptr holds, so that it counts
     // toward memory use and VM memory limits (see GCManager's byte accounting).
+    // SetHandleBytes updates that count after the host resizes the data (see
+    // GCManager::SetHandleBytes); it does nothing if this is not a handle.
     // Thin wrappers over GCManager; defined in value.cpp.
     static Value        NewHandle(void* ptr, void (*finalizer)(void*), int64_t bytes = 0);
     void*               HandlePtr()   const;
+    void                SetHandleBytes(int64_t bytes) const;
 
     // ── Static methods mirroring the C# Value API (cs/Value.cs) ──────────────
     // Transpiled code calls these as Value::make_string(...), etc.  These are

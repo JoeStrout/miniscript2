@@ -457,6 +457,13 @@ public class GCHandleSet : GCSetBase {
 		item.Bytes = bytes;
 		_items[idx] = item;
 	}
+
+	[MethodImpl(AggressiveInlining)]
+	public void SetBytes(Int32 idx, Int64 bytes) {
+		GCHandle item = _items[idx];
+		item.Bytes = bytes;
+		_items[idx] = item;
+	}
 }
 
 // ── GCFuncRefSet ──────────────────────────────────────────────────────────────

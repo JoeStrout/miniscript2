@@ -384,6 +384,21 @@ public static class GCManager {
 		return Value.make_gc(HandleSet, idx);
 	}
 
+	// Update the bytes of host data behind `handle` (as declared to NewHandle),
+	// for when the host has resized it.  Growth is charged to the byte trigger
+	// like any other allocation (shrinking is not credited, just as freeing
+	// isn't; the next collection finds the true total).  Live bytes, and the
+	// memory use of the VM holding the handle, reflect the new size as of the
+	// next collection.  Does nothing if `handle` is not a handle.
+	public static void SetHandleBytes(Value handle, Int64 bytes) {
+		if (!handle.IsHandle()) return;
+		if (bytes < 0) bytes = 0;
+		Int32 idx = handle.ItemIndex();
+		Int64 growth = bytes - Handles.Get(idx).Bytes;
+		Handles.SetBytes(idx, bytes);
+		if (growth > 0) NoteAlloc(growth);
+	}
+
 	// ── Root set ─────────────────────────────────────────────────────────────
 
 	public static void AddRoot(Value v) {

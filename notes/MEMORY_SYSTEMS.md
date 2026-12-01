@@ -78,7 +78,7 @@ No collection runs on the slice that ends in a runtime error, since the script i
 
 ### Byte accounting
 
-The GC estimates object sizes with rough, platform-independent formulas (constants in `GCManager`): a string is 32 bytes plus its length (UTF-8 bytes on C++, UTF-16 code units on C#), a list 32 plus 8 per element, a map 48 plus 32 per entry, an error 48, a funcref 32, and a handle 32 plus whatever byte count the host declared in `NewHandle`. These feed two numbers:
+The GC estimates object sizes with rough, platform-independent formulas (constants in `GCManager`): a string is 32 bytes plus its length (UTF-8 bytes on C++, UTF-16 code units on C#), a list 32 plus 8 per element, a map 48 plus 32 per entry, an error 48, a funcref 32, and a handle 32 plus whatever byte count the host declared in `NewHandle` (or later, after resizing its data, in `SetHandleBytes`). These feed two numbers:
 
 - **Bytes allocated since the last collection.** `GCManager.NoteAlloc` adds an object's size when it is created, and the growth when a list or map gains an element. This drives the byte trigger above.
 - **Live bytes.** As a collection marks each object, its set adds the object's size to a `MarkedBytes` total. The sum after a collection is `GCManager.LiveBytes()`. Interned strings are marked only by full collections, so their share is as of the last full one.

@@ -2317,6 +2317,23 @@ Boolean UnitTests::TestMemoryLimit() {
 	GCManager::CollectGarbage();
 	ok = Assert(GCManager::LiveBytes() - before >= 5000000,
 		StringUtils::Format("a 5 MB handle should add 5 MB to live bytes, added {0}", GCManager::LiveBytes() - before)) && ok;
+
+	// Resizing it (SetHandleBytes) charges growth to the byte trigger, and
+	// the next collection counts the new size, up or down.
+	Int64 sinceBefore = GCManager::BytesSinceCollect();
+	GCManager::SetHandleBytes(h, 8000000);
+	ok = Assert(GCManager::BytesSinceCollect() - sinceBefore == 3000000,
+		StringUtils::Format("growing a handle by 3 MB should note 3 MB allocated, noted {0}", GCManager::BytesSinceCollect() - sinceBefore)) && ok;
+	GCManager::CollectGarbage();
+	ok = Assert(GCManager::LiveBytes() - before >= 8000000,
+		StringUtils::Format("an 8 MB handle should add 8 MB to live bytes, added {0}", GCManager::LiveBytes() - before)) && ok;
+	sinceBefore = GCManager::BytesSinceCollect();
+	GCManager::SetHandleBytes(h, 1000);
+	ok = Assert(GCManager::BytesSinceCollect() == sinceBefore,
+		"shrinking a handle should not change bytes allocated") && ok;
+	GCManager::CollectGarbage();
+	ok = Assert(GCManager::LiveBytes() - before < 100000,
+		StringUtils::Format("a handle shrunk to 1 KB should add little to live bytes, added {0}", GCManager::LiveBytes() - before)) && ok;
 	GCManager::RemoveRoot(h);
 	GCManager::CollectGarbage();
 

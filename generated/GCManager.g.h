@@ -253,6 +253,14 @@ class GCManager {
 	// toward memory use and limits (see GCHandle.Bytes); 0 if not.
 	public: static Value NewHandle(object userData, HandleFinalizer callback, Int64 bytes = 0);
 
+	// Update the bytes of host data behind `handle` (as declared to NewHandle),
+	// for when the host has resized it.  Growth is charged to the byte trigger
+	// like any other allocation (shrinking is not credited, just as freeing
+	// isn't; the next collection finds the true total).  Live bytes, and the
+	// memory use of the VM holding the handle, reflect the new size as of the
+	// next collection.  Does nothing if `handle` is not a handle.
+	public: static void SetHandleBytes(Value handle, Int64 bytes);
+
 	// ── Root set ─────────────────────────────────────────────────────────────
 
 	public: static void AddRoot(Value v);

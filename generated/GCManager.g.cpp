@@ -193,6 +193,14 @@ Value GCManager::NewHandle(object userData,HandleFinalizer callback,Int64 bytes 
 	Handles.SetFields(idx, userData, callback, bytes);
 	return Value::make_gc(HandleSet, idx);
 }
+void GCManager::SetHandleBytes(Value handle,Int64 bytes) {
+	if (!handle.IsHandle()) return;
+	if (bytes < 0) bytes = 0;
+	Int32 idx = handle.ItemIndex();
+	Int64 growth = bytes - Handles.Get(idx).Bytes;
+	Handles.SetBytes(idx, bytes);
+	if (growth > 0) NoteAlloc(growth);
+}
 void GCManager::AddRoot(Value v) {
 	_roots.Add(v);
 }

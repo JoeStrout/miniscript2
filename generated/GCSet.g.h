@@ -283,6 +283,8 @@ class GCHandleSetStorage : public GCSetBaseStorage {
 	public: GCHandle Get(Int32 idx);
 
 	public: void SetFields(Int32 idx, object userData, HandleFinalizer callback, Int64 bytes);
+
+	public: void SetBytes(Int32 idx, Int64 bytes);
 }; // end of class GCHandleSetStorage
 
 class GCFuncRefSetStorage : public GCSetBaseStorage {
@@ -456,6 +458,8 @@ struct GCHandleSet : public GCSetBase {
 	public: inline GCHandle Get(Int32 idx);
 
 	public: inline void SetFields(Int32 idx, object userData, HandleFinalizer callback, Int64 bytes);
+
+	public: inline void SetBytes(Int32 idx, Int64 bytes);
 }; // end of struct GCHandleSet
 
 // ── GCFuncRefSet ──────────────────────────────────────────────────────────────
@@ -617,6 +621,12 @@ inline void GCHandleSetStorage::SetFields(Int32 idx,object userData,HandleFinali
 	GCHandle item = _items[idx];
 	item.UserData = userData;
 	item.Callback = callback;
+	item.Bytes = bytes;
+	_items[idx] = item;
+}
+inline void GCHandleSet::SetBytes(Int32 idx,Int64 bytes) { return get()->SetBytes(idx, bytes); }
+inline void GCHandleSetStorage::SetBytes(Int32 idx,Int64 bytes) {
+	GCHandle item = _items[idx];
 	item.Bytes = bytes;
 	_items[idx] = item;
 }

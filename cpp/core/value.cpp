@@ -80,6 +80,9 @@ void* Value::HandlePtr() const {
 	if (!IsHandle()) return nullptr;
 	return GCManager::GetHandle(*this).UserData;
 }
+void Value::SetHandleBytes(int64_t bytes) const {
+	GCManager::SetHandleBytes(*this, bytes);
+}
 
 
 // ── Constants ───────────────────────────────────────────────────────────

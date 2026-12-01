@@ -99,6 +99,17 @@ void IntrinsicStorage::AddParam(String name,Value defaultValue,Boolean acceptsEr
 	if (acceptsError && _paramNames.Count() < 32) _acceptsErrorMask |= (1u << _paramNames.Count());
 	AddParam(name, defaultValue);
 }
+void IntrinsicStorage::SetNote(String note) {
+	_note = note;
+	if (!IsNull(_funcDef)) _funcDef.set_Note(note);
+}
+String IntrinsicStorage::GetNote() {
+	return _note;
+}
+Value IntrinsicStorage::WithNote(String note) {
+	SetNote(note);
+	return GetFunc();
+}
 Intrinsic IntrinsicStorage::GetByName(String name) {
 	Intrinsic result;
 	if (_byName.TryGetValue(name, &result)) return result;
@@ -135,6 +146,7 @@ FuncDef IntrinsicStorage::BuildFuncDef() {
 	def.set_NativeCallback(Code);
 	def.set_AcceptsErrorMask(_acceptsErrorMask);
 	def.set_AffectsState(AffectsState);
+	def.set_Note(_note);
 	return def;
 }
 

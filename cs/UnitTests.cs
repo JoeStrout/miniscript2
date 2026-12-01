@@ -1712,6 +1712,30 @@ public static class UnitTests {
 		return AssertEqual(Intrinsic.GetShortName(listType), "list");
 	}
 
+	// Every core intrinsic has a note (brief documentation shown by `info`),
+	// and a note set after the funcref is built still reaches that funcref.
+	public static Boolean TestIntrinsicNotes() {
+		Int32 count = Intrinsic.Count();
+		for (Int32 i = 0; i < count; i++) {
+			Intrinsic intr = Intrinsic.GetByIndex(i);
+			if (!intr.IsCore()) continue;
+			if (!Assert(intr.GetNote() != "", StringUtils.Format("core intrinsic #{0} ({1}) has no note", i, intr.Name))) return false;
+			FuncDef def = intr.BuildFuncDef();
+			if (!AssertEqual(def.Note, intr.GetNote())) return false;
+		}
+
+		Intrinsic f = Intrinsic.CreateUnregistered("_noteTest");
+		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			return IntrinsicResult.Null;
+		};
+		f.SetNote("before");
+		Value funcRef = f.GetFunc();
+		if (!AssertEqual(funcRef.FunctionDef().Note, "before")) return false;
+		Value funcRef2 = f.WithNote("after");
+		if (!AssertEqual(funcRef2.FunctionDef().Note, "after")) return false;
+		return AssertEqual(funcRef.FunctionDef().Note, "after");
+	}
+
 	// Every string-valued parameter default of every intrinsic, in a fixed
 	// order.  BuildFuncDef makes a throwaway FuncDef -- it is not a GC object
 	// and roots nothing -- so reading the defaults this way does not itself
@@ -2808,6 +2832,7 @@ public static class UnitTests {
 			&& TestResetPreservingGlobals()
 			&& TestCompiledProgram()
 			&& TestIntrinsicSet()
+			&& TestIntrinsicNotes()
 			&& TestTypeMapIsolation()
 			&& TestPerProgram()
 		&& TestHostGlobals()

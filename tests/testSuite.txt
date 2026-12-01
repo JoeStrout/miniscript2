@@ -6845,6 +6845,16 @@ print info(@foo).note
 ---------------------------------
 This is a test!!!
 ================================
+==== info: intrinsics have notes too
+================================
+print info(@abs).note
+print info(@"a".len).note.len > 0
+print info(@[].push).note.len > 0
+---------------------------------
+Return the absolute value of x.
+1
+1
+================================
 ==== info: note is empty when absent
 ================================
 foo = function; return 1; end function

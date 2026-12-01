@@ -313,6 +313,14 @@ The changes to note:
 - The one exception is the function body.  MS1's assignable `code` field is now a `Code` **property**, so `i->code = <lambda>` becomes `i.set_Code(<lambda>)` — note the capital `C`, and the setter call rather than a field assignment.  (`Code`'s type, `NativeCallbackDelegate`, is a plain function pointer, so the capture-less lambda that `INTRINSIC_LAMBDA` expands to binds to it directly.)
 - The intrinsic callback signature changed: the first parameter is now `Context` (a value) rather than `Context *`, to better match C#.  `Context` does **not** overload `->`, so `context->GetVar(...)` / `context->GetArg(...)` become `context.GetVar(...)` / `context.GetArg(...)`.
 
+### Notes (documentation) on intrinsics
+
+An intrinsic can carry a brief note, which `info` reports just as it reports a MiniScript function's leading string.  `i.SetNote("...")` sets it, and may be called at any time.  Where the funcref goes into a map, `i.WithNote("...")` sets the note and returns the funcref, replacing `GetFunc` in the last line above:
+```
+	raylibModule.SetValue("Wrap", i.WithNote("Wrap value into the range [min, max)."));
+```
+Like `GetFunc`, `WithNote` builds the intrinsic's funcref, so call it only after `set_Code` and every `AddParam`.  (A host that defined its own `WithNote` helper can keep it, or switch to these.)  All the core and shell intrinsics have notes.
+
 ### GetArg vs. GetVar
 
 The example above uses `context.GetVar(String("value"))` to look up arguments by

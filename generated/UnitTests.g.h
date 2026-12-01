@@ -157,6 +157,10 @@ class UnitTests {
 	// why this went unnoticed for so long.
 	public: static Boolean TestIntrinsicDefaults();
 
+	// Every core intrinsic has a note (brief documentation shown by `info`),
+	// and a note set after the funcref is built still reaches that funcref.
+	public: static Boolean TestIntrinsicNotes();
+
 	// Every string-valued parameter default of every intrinsic, in a fixed
 	// order.  BuildFuncDef makes a throwaway FuncDef -- it is not a GC object
 	// and roots nothing -- so reading the defaults this way does not itself

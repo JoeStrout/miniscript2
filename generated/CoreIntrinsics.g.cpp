@@ -316,6 +316,7 @@ void CoreIntrinsics::Init() {
 
 	// print(s="")
 	f = Intrinsic::Create("print");
+	f.SetNote("Print s to the output, followed by delimiter (by default, a line break).");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("s", Value::make_string(""), Boolean(true));
 	f.AddParam("delimiter", _EOL);
@@ -342,6 +343,7 @@ void CoreIntrinsics::Init() {
 
 	// input(prompt=null)
 	f = Intrinsic::Create("input");
+	f.SetNote("Show the prompt, wait for a line of text from the user, and return it as a string.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("prompt", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -364,6 +366,7 @@ void CoreIntrinsics::Init() {
 
 	// err(msg, inner=null) — global intrinsic: create a new error value.
 	f = Intrinsic::Create("err");
+	f.SetNote("Return a new error value with the given message, and optionally an inner error it wraps.");
 	f.AddParam("msg");
 	f.AddParam("inner", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -377,6 +380,7 @@ void CoreIntrinsics::Init() {
 	// whose __isa is se.  Terminates if this would create an __isa cycle.
 	_errorErrIntr = Intrinsic::Create("");
 	f = _errorErrIntr;
+	f.SetNote("Return a new error of this error type (its __isa is self), with the given message and optional inner error.");
 	f.AddParam("self", Value::Null, Boolean(true));
 	f.AddParam("msg");
 	f.AddParam("inner", Value::Null, Boolean(true));
@@ -407,6 +411,7 @@ void CoreIntrinsics::Init() {
 
 	// info(ref)
 	f = Intrinsic::Create("info");
+	f.SetNote("Return a frozen map describing ref: its type, plus details such as a function's name, note and params, or an error's message.");
 	f.AddParam("ref", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value arg = ctx.GetArg(0);
@@ -457,6 +462,7 @@ void CoreIntrinsics::Init() {
 
 	// val(self=0)
 	f = Intrinsic::Create("val");
+	f.SetNote("Return the numeric value of a string (or number); returns 0 if it is not a valid number.");
 	f.AddParam("self", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -467,6 +473,7 @@ void CoreIntrinsics::Init() {
 
 	// str(x="")
 	f = Intrinsic::Create("str");
+	f.SetNote("Convert x to a string.");
 	f.AddParam("x", Value::make_string(""));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -476,6 +483,7 @@ void CoreIntrinsics::Init() {
 
 	// upper(self)
 	f = Intrinsic::Create("upper");
+	f.SetNote("Return a copy of the string with all letters converted to upper case.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -484,6 +492,7 @@ void CoreIntrinsics::Init() {
 
 	// lower(self)
 	f = Intrinsic::Create("lower");
+	f.SetNote("Return a copy of the string with all letters converted to lower case.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -492,6 +501,7 @@ void CoreIntrinsics::Init() {
 
 	// char(codePoint=65)
 	f = Intrinsic::Create("char");
+	f.SetNote("Return a one-character string for the given Unicode code point.");
 	f.AddParam("codePoint", Value(65));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -508,6 +518,7 @@ void CoreIntrinsics::Init() {
 
 	// code(self)
 	f = Intrinsic::Create("code");
+	f.SetNote("Return the Unicode code point of the first character of the string.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -517,6 +528,7 @@ void CoreIntrinsics::Init() {
 
 	// len(x)
 	f = Intrinsic::Create("len");
+	f.SetNote("Return the length of a string (in characters), list, or map.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value container = ctx.GetArg(0);
@@ -533,6 +545,7 @@ void CoreIntrinsics::Init() {
 
 	// remove(self, index)
 	f = Intrinsic::Create("remove");
+	f.SetNote("Remove an element from a list (by index) or map (by key), in place, returning 1 if removed; for a string, return a copy with the first occurrence of the given substring removed.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.AddParam("index", Value::Null, Boolean(true));
@@ -570,6 +583,7 @@ void CoreIntrinsics::Init() {
 
 	// freeze(x)
 	f = Intrinsic::Create("freeze");
+	f.SetNote("Make a list or map (and everything it contains) read-only, in place.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("x");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -580,6 +594,7 @@ void CoreIntrinsics::Init() {
 
 	// isFrozen(x)
 	f = Intrinsic::Create("isFrozen");
+	f.SetNote("Return 1 if x is frozen (read-only), else 0.");
 	f.AddParam("x");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -588,6 +603,7 @@ void CoreIntrinsics::Init() {
 
 	// frozenCopy(x)
 	f = Intrinsic::Create("frozenCopy");
+	f.SetNote("Return a frozen (read-only) copy of x, leaving x itself unchanged.");
 	f.AddParam("x");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -596,6 +612,7 @@ void CoreIntrinsics::Init() {
 
 	// abs(x=0)
 	f = Intrinsic::Create("abs");
+	f.SetNote("Return the absolute value of x.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -607,6 +624,7 @@ void CoreIntrinsics::Init() {
 
 	// acos(x=0)
 	f = Intrinsic::Create("acos");
+	f.SetNote("Return the arc cosine of x, in radians.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -618,6 +636,7 @@ void CoreIntrinsics::Init() {
 
 	// asin(x=0)
 	f = Intrinsic::Create("asin");
+	f.SetNote("Return the arc sine of x, in radians.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -629,6 +648,7 @@ void CoreIntrinsics::Init() {
 
 	// atan(y=0, x=1)
 	f = Intrinsic::Create("atan");
+	f.SetNote("Return the arc tangent of y/x, in radians, using the signs of both to find the correct quadrant.");
 	f.AddParam("y", Value::zero);
 	f.AddParam("x", Value::one);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -645,6 +665,7 @@ void CoreIntrinsics::Init() {
 
 	// ceil(x=0)
 	f = Intrinsic::Create("ceil");
+	f.SetNote("Return the smallest integer greater than or equal to x.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -656,6 +677,7 @@ void CoreIntrinsics::Init() {
 
 	// cos(radians=0)
 	f = Intrinsic::Create("cos");
+	f.SetNote("Return the cosine of an angle given in radians.");
 	f.AddParam("radians", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -667,6 +689,7 @@ void CoreIntrinsics::Init() {
 
 	// floor(x=0)
 	f = Intrinsic::Create("floor");
+	f.SetNote("Return the largest integer less than or equal to x.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -678,6 +701,7 @@ void CoreIntrinsics::Init() {
 
 	// log(x=0, base=10)
 	f = Intrinsic::Create("log");
+	f.SetNote("Return the logarithm of x in the given base (default 10).");
 	f.AddParam("x", Value::zero);
 	f.AddParam("base", Value(10));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -696,12 +720,14 @@ void CoreIntrinsics::Init() {
 
 	// pi
 	f = Intrinsic::Create("pi");
+	f.SetNote("Return the value of pi, the ratio of a circle's circumference to its diameter.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value(Math::PI));
 	});
 
 	// round(x=0, decimalPlaces=0)
 	f = Intrinsic::Create("round");
+	f.SetNote("Round x to the given number of decimal places (default 0).");
 	f.AddParam("x", Value::zero);
 	f.AddParam("decimalPlaces", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -727,6 +753,7 @@ void CoreIntrinsics::Init() {
 
 	// rnd(seed)
 	f = Intrinsic::Create("rnd");
+	f.SetNote("Return a random number from 0 up to (but not including) 1.  If a seed is given, reseed the generator first.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("seed");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -745,6 +772,7 @@ void CoreIntrinsics::Init() {
 
 	// sign(x=0)
 	f = Intrinsic::Create("sign");
+	f.SetNote("Return -1 if x is negative, 1 if positive, or 0 if zero.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -756,6 +784,7 @@ void CoreIntrinsics::Init() {
 
 	// sin(radians=0)
 	f = Intrinsic::Create("sin");
+	f.SetNote("Return the sine of an angle given in radians.");
 	f.AddParam("radians", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -767,6 +796,7 @@ void CoreIntrinsics::Init() {
 
 	// sqrt(x=0)
 	f = Intrinsic::Create("sqrt");
+	f.SetNote("Return the square root of x.");
 	f.AddParam("x", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -778,6 +808,7 @@ void CoreIntrinsics::Init() {
 
 	// tan(radians=0)
 	f = Intrinsic::Create("tan");
+	f.SetNote("Return the tangent of an angle given in radians.");
 	f.AddParam("radians", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -788,6 +819,7 @@ void CoreIntrinsics::Init() {
 	});
 	// push(self, value)
 	f = Intrinsic::Create("push");
+	f.SetNote("Append value to the end of a list, or add it as a key (with value 1) to a map; returns self.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.AddParam("value", Value::Null, Boolean(true));
@@ -806,6 +838,7 @@ void CoreIntrinsics::Init() {
 
 	// pop(self)
 	f = Intrinsic::Create("pop");
+	f.SetNote("Remove and return the last element of a list, or remove and return some key of a map.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -829,6 +862,7 @@ void CoreIntrinsics::Init() {
 
 	// pull(self)
 	f = Intrinsic::Create("pull");
+	f.SetNote("Remove and return the first element of a list, or remove and return some key of a map.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -852,6 +886,7 @@ void CoreIntrinsics::Init() {
 
 	// insert(self, index, value)
 	f = Intrinsic::Create("insert");
+	f.SetNote("Insert value into a list at the given index, in place; for a string, return a copy with value inserted at that index.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.AddParam("index");
@@ -883,6 +918,7 @@ void CoreIntrinsics::Init() {
 
 	// indexOf(self, value, after=null)
 	f = Intrinsic::Create("indexOf");
+	f.SetNote("Return the index (or key) of the first occurrence of value in a string, list, or map, after the given index if any; null if not found.");
 	f.AddParam("self");
 	f.AddParam("value", Value::Null, Boolean(true));
 	f.AddParam("after");
@@ -938,6 +974,7 @@ void CoreIntrinsics::Init() {
 
 	// sort(self, byKey=null, ascending=1)
 	f = Intrinsic::Create("sort");
+	f.SetNote("Sort a list in place, optionally by the given key of each element, and descending if ascending is false; returns self.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.AddParam("byKey");
@@ -958,6 +995,7 @@ void CoreIntrinsics::Init() {
 
 	// shuffle(self)
 	f = Intrinsic::Create("shuffle");
+	f.SetNote("Randomly reorder the elements of a list (or the values of a map), in place.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1011,6 +1049,7 @@ void CoreIntrinsics::Init() {
 
 	// join(self, delimiter=" ")
 	f = Intrinsic::Create("join");
+	f.SetNote("Join the elements of a list into a string, with delimiter between them.");
 	f.AddParam("self");
 	f.AddParam("delimiter", Value::make_string(" "));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1021,6 +1060,7 @@ void CoreIntrinsics::Init() {
 
 	// split(self, delimiter=" ", maxCount=-1)
 	f = Intrinsic::Create("split");
+	f.SetNote("Split a string into a list of substrings at each delimiter, making at most maxCount parts (if maxCount is not -1).");
 	f.AddParam("self");
 	f.AddParam("delimiter", Value::make_string(" "));
 	f.AddParam("maxCount", Value(-1));
@@ -1034,6 +1074,7 @@ void CoreIntrinsics::Init() {
 
 	// replace(self, oldval, newval, maxCount=null)
 	f = Intrinsic::Create("replace");
+	f.SetNote("Replace occurrences of oldval with newval (at most maxCount, if given); in place for a list or map, or as a new copy for a string.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self");
 	f.AddParam("oldval", Value::Null, Boolean(true));
@@ -1099,6 +1140,7 @@ void CoreIntrinsics::Init() {
 
 	// sum(self)
 	f = Intrinsic::Create("sum");
+	f.SetNote("Return the sum of the elements of a list, or the values of a map.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -1140,6 +1182,7 @@ void CoreIntrinsics::Init() {
 
 	// slice(seq, from=0, to=null)
 	f = Intrinsic::Create("slice");
+	f.SetNote("Return the part of a string or list from index `from` up to (but not including) index `to`.");
 	f.AddParam("seq");
 	f.AddParam("from", Value::zero);
 	f.AddParam("to");
@@ -1160,6 +1203,7 @@ void CoreIntrinsics::Init() {
 
 	// indexes(self)
 	f = Intrinsic::Create("indexes");
+	f.SetNote("Return a list of the valid indexes of a string or list, or the keys of a map.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -1193,6 +1237,7 @@ void CoreIntrinsics::Init() {
 
 	// hasIndex(self, index)
 	f = Intrinsic::Create("hasIndex");
+	f.SetNote("Return 1 if index is a valid index of the string or list, or a key of the map; else 0.");
 	f.AddParam("self");
 	f.AddParam("index", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1217,6 +1262,7 @@ void CoreIntrinsics::Init() {
 
 	// values(self)
 	f = Intrinsic::Create("values");
+	f.SetNote("Return a list of the values of a map, the characters of a string, or the elements of a list.");
 	f.AddParam("self");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -1244,6 +1290,7 @@ void CoreIntrinsics::Init() {
 
 	// range(from=0, to=0, step=null)
 	f = Intrinsic::Create("range");
+	f.SetNote("Return a list of numbers from `from` to `to` (inclusive), counting by step (default 1 or -1).");
 	f.AddParam("from", Value::zero);
 	f.AddParam("to", Value::zero);
 	f.AddParam("step");
@@ -1286,6 +1333,7 @@ void CoreIntrinsics::Init() {
 	//    to check whether a variable refers to a list.  You can also
 	//    assign new methods here to make them available on all lists.
 	f = Intrinsic::Create("list");
+	f.SetNote("Return the list type map.  Use with `isa` to test for a list, or add methods to it for all lists.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.ListType());
 	});
@@ -1296,6 +1344,7 @@ void CoreIntrinsics::Init() {
 	//    to check whether a variable refers to a string.  You can also
 	//    assign new methods here to make them available on all strings.
 	f = Intrinsic::Create("string");
+	f.SetNote("Return the string type map.  Use with `isa` to test for a string, or add methods to it for all strings.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.StringType());
 	});
@@ -1306,6 +1355,7 @@ void CoreIntrinsics::Init() {
 	//    to check whether a variable refers to a map.  You can also
 	//    assign new methods here to make them available on all maps.
 	f = Intrinsic::Create("map");
+	f.SetNote("Return the map type map.  Use with `isa` to test for a map, or add methods to it for all maps.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.MapType());
 	});
@@ -1315,6 +1365,7 @@ void CoreIntrinsics::Init() {
 	//    MiniScript's core type system.  This can be used with `isa`
 	//    to check whether a variable contains a number.
 	f = Intrinsic::Create("number");
+	f.SetNote("Return the number type map.  Use with `isa` to test for a number.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.NumberType());
 	});
@@ -1325,6 +1376,7 @@ void CoreIntrinsics::Init() {
 	//    to check whether a variable refers to a function.
 	//    (Remember to use @ to avoid invoking the function!)
 	f = Intrinsic::Create("funcRef");
+	f.SetNote("Return the funcRef type map.  Use with `isa` to test for a function (with @ to avoid calling it).");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.FunctionType());
 	});
@@ -1334,6 +1386,7 @@ void CoreIntrinsics::Init() {
 	//    MiniScript's core type system.  This can be used with `isa`
 	//    to check whether a variable refers to an error.
 	f = Intrinsic::Create("error");
+	f.SetNote("Return the error type map.  Use with `isa` to test for an error; its subtypes are the built-in error types.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.ErrorType());
 	});
@@ -1342,6 +1395,7 @@ void CoreIntrinsics::Init() {
 	//    Returns the number of seconds (double) elapsed since the VM
 	//    started running (i.e., since VM.Reset was called).
 	f = Intrinsic::Create("time");
+	f.SetNote("Return the number of seconds since the script started running.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value(ctx.vm.ElapsedTime()));
 	});
@@ -1351,6 +1405,7 @@ void CoreIntrinsics::Init() {
 	// seconds (default 1.0): how many seconds to wait
 	// See also: time, yield
 	f = Intrinsic::Create("wait");
+	f.SetNote("Pause execution for the given number of seconds.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("seconds", Value::one);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1379,6 +1434,7 @@ void CoreIntrinsics::Init() {
 	//    next 60Hz frame.  If you're doing something in a tight loop,
 	//    calling yield is polite to the host app or other scripts.
 	f = Intrinsic::Create("yield");
+	f.SetNote("Pause until the next tick of the host app, letting other work proceed.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		ctx.vm.RequestYield();
 		// Control is going back to the host anyway; take the opportunity.
@@ -1393,6 +1449,7 @@ void CoreIntrinsics::Init() {
 	//    The file name is "(current program)" for source loaded without
 	//    a file name.
 	f = Intrinsic::Create("stackTrace");
+	f.SetNote("Return the current call stack as a list of strings, innermost call first.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.BuildStackTrace());
 	});
@@ -1402,6 +1459,7 @@ void CoreIntrinsics::Init() {
 	//    containing one complete (possibly multi-line) REPL interaction.
 	//    Only meaningful when running in REPL mode; otherwise returns null.
 	f = Intrinsic::Create("_in");
+	f.SetNote("Return the list of REPL inputs (null if not running the REPL).");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(replInList);
 	});
@@ -1412,6 +1470,7 @@ void CoreIntrinsics::Init() {
 	//    or null if that interaction produced no implicit output.
 	//    Only meaningful when running in REPL mode; otherwise returns null.
 	f = Intrinsic::Create("_out");
+	f.SetNote("Return the list of REPL results, matching the entries of _in (null if not running the REPL).");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(replOutList);
 	});
@@ -1426,6 +1485,7 @@ void CoreIntrinsics::Init() {
 	//    Takes effect immediately: any code following reset in the same
 	//    statement sees the cleared state.
 	f = Intrinsic::Create("reset");
+	f.SetNote("Clear all user-defined globals, and the REPL history.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		replInList = Value::make_list(0);
 		replOutList = Value::make_list(0);
@@ -1437,6 +1497,7 @@ void CoreIntrinsics::Init() {
 
 	// bitAnd(i=0, j=0)
 	f = Intrinsic::Create("bitAnd");
+	f.SetNote("Return the bitwise AND of integers i and j.");
 	f.AddParam("i", Value::zero);
 	f.AddParam("j", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1458,6 +1519,7 @@ void CoreIntrinsics::Init() {
 
 	// bitOr(i=0, j=0)
 	f = Intrinsic::Create("bitOr");
+	f.SetNote("Return the bitwise OR of integers i and j.");
 	f.AddParam("i", Value::zero);
 	f.AddParam("j", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1479,6 +1541,7 @@ void CoreIntrinsics::Init() {
 
 	// bitXor(i=0, j=0)
 	f = Intrinsic::Create("bitXor");
+	f.SetNote("Return the bitwise exclusive OR of integers i and j.");
 	f.AddParam("i", Value::zero);
 	f.AddParam("j", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1500,6 +1563,7 @@ void CoreIntrinsics::Init() {
 
 	// hash(obj)
 	f = Intrinsic::Create("hash");
+	f.SetNote("Return a hash code for obj.  Equal values have equal hashes; the hash may differ between runs or platforms.");
 	f.AddParam("obj", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = ctx.GetArg(0);
@@ -1511,6 +1575,7 @@ void CoreIntrinsics::Init() {
 
 	// refEquals(a, b)
 	f = Intrinsic::Create("refEquals");
+	f.SetNote("Return 1 if a and b are the very same object (not merely equal values), else 0.");
 	f.AddParam("a", Value::Null, Boolean(true));
 	f.AddParam("b", Value::Null, Boolean(true));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1521,6 +1586,7 @@ void CoreIntrinsics::Init() {
 
 	// version
 	f = Intrinsic::Create("version");
+	f.SetNote("Return a map of version information about MiniScript, the platform, and the host app.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		if (_versionMap.IsNull()) {
 			_versionMap = Value::make_map(6);
@@ -1538,6 +1604,7 @@ void CoreIntrinsics::Init() {
 	// gc.collect(full=false)  — underlying implementation for gc.collect
 	_gcCollectIntr = Intrinsic::Create("");
 	f = _gcCollectIntr;
+	f.SetNote("Run the garbage collector; pass true for a full collection.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("full", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1553,6 +1620,7 @@ void CoreIntrinsics::Init() {
 	// gc.stats  — underlying implementation for gc.stats
 	_gcStatsIntr = Intrinsic::Create("");
 	f = _gcStatsIntr;
+	f.SetNote("Return a map giving the number of live objects of each kind.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value result = Value::make_map(8);
 		int bigStrings     = GCManager::BigStrings.LiveCount();
@@ -1577,12 +1645,14 @@ void CoreIntrinsics::Init() {
 
 	// gc — returns a map with GC utility functions: collect and stats.
 	f = Intrinsic::Create("gc");
+	f.SetNote("Return a map of garbage-collector functions: collect and stats.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GCMap());
 	});
 
 	// intrinsics — returns a map of all the named intrinsic functions this VM has.
 	f = Intrinsic::Create("intrinsics");
+	f.SetNote("Return a map of all the named intrinsic functions available.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(ctx.vm.IntrinsicsMap());
 	});

@@ -29,6 +29,7 @@ class IntrinsicStorage : public std::enable_shared_from_this<IntrinsicStorage> {
 	private: List<Value> _paramDefaults;
 	private: UInt32 _acceptsErrorMask = 0;
 	public: Boolean AffectsState = Boolean(false);
+	private: String _note = ""; // brief documentation, shown by `info`
 	private: FuncDef _funcDef = nullptr;
 	private: Value _funcRef = Value::Null;
 	private: Value _nameValue = Value::Null; // Name as a Value, for the VM's lookup table
@@ -102,6 +103,19 @@ class IntrinsicStorage : public std::enable_shared_from_this<IntrinsicStorage> {
 	// searching for it -- and never lets it vanish silently.
 	public: void AddParam(String name, Value defaultValue, Boolean acceptsError);
 
+	// Set this intrinsic's note: brief documentation, which `info` reports
+	// just as it reports a MiniScript function's leading string.  It may be
+	// called at any point, before or after Code is set or the funcref is made.
+	public: void SetNote(String note);
+
+	public: String GetNote();
+
+	// Set this intrinsic's note, and return its funcref -- handy where the
+	// funcref is stored in a map, e.g.:
+	//   module.MapSet("clamp", f.WithNote("Clamp x to the range [min, max]."));
+	// Like GetFunc, call it only after Code and every AddParam are set.
+	public: Value WithNote(String note);
+
 	public: static Intrinsic GetByName(String name);
 
 	public: static Intrinsic GetByIndex(Int32 i);
@@ -150,6 +164,8 @@ struct Intrinsic {
 	private: void set__acceptsErrorMask(UInt32 _v) const;
 	public: Boolean AffectsState() const;
 	public: void set_AffectsState(Boolean _v) const;
+	private: String& _note() const; // brief documentation, shown by `info`
+	private: void set__note(String _v) const; // brief documentation, shown by `info`
 	private: FuncDef& _funcDef() const;
 	private: void set__funcDef(FuncDef _v) const;
 	private: Value _funcRef() const;
@@ -238,6 +254,19 @@ struct Intrinsic {
 	// searching for it -- and never lets it vanish silently.
 	public: inline void AddParam(String name, Value defaultValue, Boolean acceptsError) const;
 
+	// Set this intrinsic's note: brief documentation, which `info` reports
+	// just as it reports a MiniScript function's leading string.  It may be
+	// called at any point, before or after Code is set or the funcref is made.
+	public: inline void SetNote(String note) const;
+
+	public: inline String GetNote() const;
+
+	// Set this intrinsic's note, and return its funcref -- handy where the
+	// funcref is stored in a map, e.g.:
+	//   module.MapSet("clamp", f.WithNote("Clamp x to the range [min, max]."));
+	// Like GetFunc, call it only after Code and every AddParam are set.
+	public: inline Value WithNote(String note) const;
+
 	public: static Intrinsic GetByName(String name) { return IntrinsicStorage::GetByName(name); }
 
 	public: static Intrinsic GetByIndex(Int32 i) { return IntrinsicStorage::GetByIndex(i); }
@@ -273,6 +302,8 @@ inline UInt32 Intrinsic::_acceptsErrorMask() const { return get()->_acceptsError
 inline void Intrinsic::set__acceptsErrorMask(UInt32 _v) const { get()->_acceptsErrorMask = _v; }
 inline Boolean Intrinsic::AffectsState() const { return get()->AffectsState; }
 inline void Intrinsic::set_AffectsState(Boolean _v) const { get()->AffectsState = _v; }
+inline String& Intrinsic::_note() const { return get()->_note; } // brief documentation, shown by `info`
+inline void Intrinsic::set__note(String _v) const { get()->_note = _v; } // brief documentation, shown by `info`
 inline FuncDef& Intrinsic::_funcDef() const { return get()->_funcDef; }
 inline void Intrinsic::set__funcDef(FuncDef _v) const { get()->_funcDef = _v; }
 inline Value Intrinsic::_funcRef() const { return get()->_funcRef; }
@@ -303,6 +334,9 @@ inline Boolean Intrinsic::IsCore() const { return get()->IsCore(); }
 inline void Intrinsic::AddParam(String name) const { return get()->AddParam(name); }
 inline void Intrinsic::AddParam(String name,Value defaultValue) const { return get()->AddParam(name, defaultValue); }
 inline void Intrinsic::AddParam(String name,Value defaultValue,Boolean acceptsError) const { return get()->AddParam(name, defaultValue, acceptsError); }
+inline void Intrinsic::SetNote(String note) const { return get()->SetNote(note); }
+inline String Intrinsic::GetNote() const { return get()->GetNote(); }
+inline Value Intrinsic::WithNote(String note) const { return get()->WithNote(note); }
 inline void Intrinsic::EnsureBuilt() const { return get()->EnsureBuilt(); }
 inline Value Intrinsic::GetFunc() const { return get()->GetFunc(); }
 inline Value Intrinsic::NameValue() const { return get()->NameValue(); }

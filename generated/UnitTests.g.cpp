@@ -1579,6 +1579,27 @@ Boolean UnitTests::TestIntrinsicDefaults() {
 	GCManager::FullCollectGarbage();
 	return AssertEqual(Intrinsic::GetShortName(listType), "list");
 }
+Boolean UnitTests::TestIntrinsicNotes() {
+	Int32 count = Intrinsic::Count();
+	for (Int32 i = 0; i < count; i++) {
+		Intrinsic intr = Intrinsic::GetByIndex(i);
+		if (!intr.IsCore()) continue;
+		if (!Assert(intr.GetNote() != "", StringUtils::Format("core intrinsic #{0} ({1}) has no note", i, intr.Name()))) return Boolean(false);
+		FuncDef def = intr.BuildFuncDef();
+		if (!AssertEqual(def.Note(), intr.GetNote())) return Boolean(false);
+	}
+
+	Intrinsic f = Intrinsic::CreateUnregistered("_noteTest");
+	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
+		return IntrinsicResult::Null;
+	});
+	f.SetNote("before");
+	Value funcRef = f.GetFunc();
+	if (!AssertEqual(funcRef.FunctionDef().Note(), "before")) return Boolean(false);
+	Value funcRef2 = f.WithNote("after");
+	if (!AssertEqual(funcRef2.FunctionDef().Note(), "after")) return Boolean(false);
+	return AssertEqual(funcRef.FunctionDef().Note(), "after");
+}
 List<String> UnitTests::CollectIntrinsicStringDefaults() {
 	List<String> result =  List<String>::New();
 	Int32 count = Intrinsic::Count();
@@ -2572,6 +2593,7 @@ Boolean UnitTests::RunAll() {
 		&& TestResetPreservingGlobals()
 		&& TestCompiledProgram()
 		&& TestIntrinsicSet()
+		&& TestIntrinsicNotes()
 		&& TestTypeMapIsolation()
 		&& TestPerProgram()
 	&& TestHostGlobals()

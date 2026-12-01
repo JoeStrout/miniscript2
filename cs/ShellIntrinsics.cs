@@ -1674,6 +1674,7 @@ public static class ShellIntrinsics {
 		// ── RawData methods ───────────────────────────────────────────────────
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the size of the buffer, in bytes.");
 		f.AddParam("self", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value self = ctx.GetArg(0);
@@ -1687,6 +1688,7 @@ public static class ShellIntrinsics {
 
 		// resize(bytes) — allocate / reallocate buffer; copies existing data
 		f = Intrinsic.Create("");
+		f.SetNote("Change the size of the buffer, in bytes, keeping existing data.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("bytes", new Value(32.0));
@@ -1703,6 +1705,7 @@ public static class ShellIntrinsics {
 		// resize stays: this class predates property setters and there is public
 		// code that calls it, so these two are deliberately the same thing twice.
 		f = Intrinsic.Create("");
+		f.SetNote("Set the size of the buffer, in bytes, keeping existing data.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("value", Value.zero);
@@ -1718,6 +1721,7 @@ public static class ShellIntrinsics {
 		// Typed getter/setter factory lambdas.
 		// byte / setByte
 		f = Intrinsic.Create("");
+		f.SetNote("Return the unsigned 8-bit integer at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1734,6 +1738,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("byte");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as an unsigned 8-bit integer at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1754,6 +1759,7 @@ public static class ShellIntrinsics {
 
 		// sbyte / setSbyte
 		f = Intrinsic.Create("");
+		f.SetNote("Return the signed 8-bit integer at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1770,6 +1776,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("sbyte");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as a signed 8-bit integer at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1790,6 +1797,7 @@ public static class ShellIntrinsics {
 
 		// ushort / setUshort / short / setShort
 		f = Intrinsic.Create("");
+		f.SetNote("Return the unsigned 16-bit integer at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1809,6 +1817,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("ushort");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as an unsigned 16-bit integer at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1831,6 +1840,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("setUshort");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the signed 16-bit integer at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1850,6 +1860,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("short");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as a signed 16-bit integer at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1873,6 +1884,7 @@ public static class ShellIntrinsics {
 
 		// uint / setUint / int / setInt
 		f = Intrinsic.Create("");
+		f.SetNote("Return the unsigned 32-bit integer at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1892,6 +1904,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("uint");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as an unsigned 32-bit integer at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1914,6 +1927,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("setUint");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the signed 32-bit integer at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1933,6 +1947,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("int");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as a signed 32-bit integer at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1956,6 +1971,7 @@ public static class ShellIntrinsics {
 
 		// float / setFloat / double / setDouble
 		f = Intrinsic.Create("");
+		f.SetNote("Return the 32-bit floating-point number at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -1975,6 +1991,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("float");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as a 32-bit floating-point number at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -1997,6 +2014,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("setFloat");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the 64-bit floating-point number at the given byte offset.");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2016,6 +2034,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("double");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store value as a 64-bit floating-point number at the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -2039,6 +2058,7 @@ public static class ShellIntrinsics {
 
 		// utf8 / setUtf8
 		f = Intrinsic.Create("");
+		f.SetNote("Decode UTF-8 text starting at the given offset, reading the given number of bytes (or to the end, if -1).");
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
 		f.AddParam("bytes", new Value(-1.0));
@@ -2057,6 +2077,7 @@ public static class ShellIntrinsics {
 		_rdKeys.Add("utf8");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Store a string as UTF-8 at the given offset, returning the number of bytes written.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("offset", Value.zero);
@@ -2079,6 +2100,7 @@ public static class ShellIntrinsics {
 		_fhStart = Intrinsic.Count();
 
 		f = Intrinsic.Create("");
+		f.SetNote("Close the file.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2092,6 +2114,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("close");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return 1 if the file is still open, else 0.");
 		f.AddParam("self", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value self = ctx.GetArg(0);
@@ -2102,6 +2125,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("isOpen");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Write a string to the file.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("data", Value.emptyString);
@@ -2116,6 +2140,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("write");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Write a string to the file, followed by a line break.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("data", Value.emptyString);
@@ -2130,6 +2155,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("writeLine");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Read up to codePointCount characters as a string, or the rest of the file if -1.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("codePointCount", new Value(-1.0));
@@ -2143,6 +2169,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("read");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Read the next line of the file, without its line break.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2155,6 +2182,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("readLine");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the current read/write position, in bytes from the start of the file.");
 		f.AddParam("self", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value self = ctx.GetArg(0);
@@ -2166,6 +2194,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("position");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Move the read/write position to the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("pos", Value.zero);
@@ -2182,6 +2211,7 @@ public static class ShellIntrinsics {
 		// position = n -- the same seek, spelled as an assignment.  seek stays,
 		// for the same reason resize does.
 		f = Intrinsic.Create("");
+		f.SetNote("Move the read/write position to the given byte offset.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("value", Value.zero);
@@ -2196,6 +2226,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("position=");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return 1 if the read position is at the end of the file, else 0.");
 		f.AddParam("self", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value self = ctx.GetArg(0);
@@ -2210,12 +2241,14 @@ public static class ShellIntrinsics {
 		_fmStart = Intrinsic.Count();
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the current working directory.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(Value.make_string(FsCurrentDir()));
 		};
 		_fmKeys.Add("curdir");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Change the current working directory.");
 		f.AffectsState = true;
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2229,6 +2262,7 @@ public static class ShellIntrinsics {
 		// assignment.  Like setdir, it reports failure as an error value, which
 		// from a setter halts at the assignment that caused it.
 		f = Intrinsic.Create("");
+		f.SetNote("Change the current working directory.");
 		f.AffectsState = true;
 		f.AddParam("value", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2239,6 +2273,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("curdir=");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return a list of the names of the files and directories within the given directory.");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(FsChildren(ctx.GetArg(0).ToString(null)));
@@ -2246,6 +2281,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("children");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return just the file name from path (the part after the last slash).");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(Value.make_string(FsBasename(ctx.GetArg(0).ToString(null))));
@@ -2253,6 +2289,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("name");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the directory part of path.");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(Value.make_string(FsDirname(ctx.GetArg(0).ToString(null))));
@@ -2260,6 +2297,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("parent");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Join a directory path and a file name into one path.");
 		f.AddParam("parentPath", Value.emptyString);
 		f.AddParam("childName", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2268,6 +2306,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("child");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return 1 if a file or directory exists at path, else 0.");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(new Value(FsExists(ctx.GetArg(0).ToString(null)) ? 1.0 : 0.0));
@@ -2275,6 +2314,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("exists");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return a map with path, isDirectory, size, and date for the given file, or null if it does not exist.");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value info = FsInfo(ctx.GetArg(0).ToString(null));
@@ -2283,6 +2323,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("info");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Create a new directory.");
 		f.AffectsState = true;
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2293,6 +2334,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("makedir");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Move or rename a file.");
 		f.AffectsState = true;
 		f.AddParam("oldPath", Value.emptyString);
 		f.AddParam("newPath", Value.emptyString);
@@ -2305,6 +2347,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("move");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Copy a file.");
 		f.AffectsState = true;
 		f.AddParam("oldPath", Value.emptyString);
 		f.AddParam("newPath", Value.emptyString);
@@ -2317,6 +2360,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("copy");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Delete a file, or an empty directory.");
 		f.AffectsState = true;
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2327,6 +2371,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("delete");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the contents of a text file as a list of strings, one per line.");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value v = FsReadLines(ctx.GetArg(0).ToString(null));
@@ -2335,6 +2380,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("readLines");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Write a list of strings to a text file, one per line, replacing any previous contents.");
 		f.AffectsState = true;
 		f.AddParam("path", Value.emptyString);
 		f.AddParam("lines", Value.Null);
@@ -2345,6 +2391,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("writeLines");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Return the contents of a file as a RawData object.");
 		f.AddParam("path", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(FsLoadRaw(ctx.GetArg(0).ToString(null)));
@@ -2352,6 +2399,7 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("loadRaw");
 
 		f = Intrinsic.Create("");
+		f.SetNote("Write a RawData object to a file.");
 		f.AffectsState = true;
 		f.AddParam("path", Value.emptyString);
 		f.AddParam("data", Value.Null);
@@ -2363,6 +2411,7 @@ public static class ShellIntrinsics {
 
 		// open(path, mode) — return a FileHandle instance or an error
 		f = Intrinsic.Create("");
+		f.SetNote("Open a file in the given mode (r, w, a, or r+), returning a FileHandle.");
 		f.AffectsState = true;
 		f.AddParam("path", Value.emptyString);
 		f.AddParam("mode", Value.make_string("r+"));
@@ -2381,16 +2430,19 @@ public static class ShellIntrinsics {
 		// ── Global intrinsics ─────────────────────────────────────────────────
 
 		f = Intrinsic.Create("file");
+		f.SetNote("Return the file module: functions for working with files and directories.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(GetFileModuleMap());
 		};
 
 		f = Intrinsic.Create("FileHandle");
+		f.SetNote("Return the FileHandle class, the type of open files returned by file.open.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(GetFileHandleClassMap());
 		};
 
 		f = Intrinsic.Create("RawData");
+		f.SetNote("Return the RawData class, a buffer of binary data.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(GetRawDataClassMap());
 		};
@@ -2494,6 +2546,7 @@ public static class ShellIntrinsics {
 
 		// available — true if a keystroke is waiting.
 		f = Intrinsic.Create("");
+		f.SetNote("Return 1 if a keystroke is waiting to be read, else 0.  Does not wait.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(Value.Truth(KeyAvailableImpl()));
 		};
@@ -2501,6 +2554,7 @@ public static class ShellIntrinsics {
 
 		// get — block for the next keystroke, return it as a one-char string.
 		f = Intrinsic.Create("");
+		f.SetNote("Wait for the next keystroke, and return it as a one-character string.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value modMap = GetKeyModuleMap();
 			Value rawVal = Value.Null;
@@ -2518,6 +2572,7 @@ public static class ShellIntrinsics {
 
 		// global `key` intrinsic — return the module map.
 		f = Intrinsic.Create("key");
+		f.SetNote("Return the key module, for single-keystroke keyboard input.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(GetKeyModuleMap());
 		};
@@ -2578,6 +2633,7 @@ public static class ShellIntrinsics {
 		// child interpreter is that child's business, and must not shut down a
 		// host that is merely running it.  See VM.ExitRequested.
 		f = Intrinsic.Create("exit");
+		f.SetNote("Stop the program, returning resultCode as the process exit status.");
 		f.AffectsState = true;
 		f.AddParam("resultCode", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2590,6 +2646,7 @@ public static class ShellIntrinsics {
 
 		// shellArgs — return the command-line arguments following the script path.
 		f = Intrinsic.Create("shellArgs");
+		f.SetNote("Return a list of the command-line arguments, starting with the script path.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(GetShellArgs());
 		};
@@ -2597,6 +2654,7 @@ public static class ShellIntrinsics {
 		// env — return a map of all environment variables.
 		// Mutations to this map are synced to the real process environment inside `exec`.
 		f = Intrinsic.Create("env");
+		f.SetNote("Return a map of environment variables; changes to it are passed on to commands run with exec.");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			return new IntrinsicResult(GetEnvMap());
 		};
@@ -2611,6 +2669,7 @@ public static class ShellIntrinsics {
 		// appended to errors on its own line.
 		// Uses the partialResult mechanism so the VM is not blocked while waiting.
 		f = Intrinsic.Create("exec");
+		f.SetNote("Run a shell command, returning a map with its output, errors, and status.  It is stopped after timeout seconds.");
 		f.AddParam("cmd", Value.emptyString);
 		f.AddParam("timeout", new Value(30));
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2637,6 +2696,7 @@ public static class ShellIntrinsics {
 		// now), a number (returned unchanged, already a date value), or a string
 		// (parsed via DateTimeUtils.ParseDate).
 		f = Intrinsic.Create("_dateVal");
+		f.SetNote("Convert a date string (or null for now) to a date value: seconds since 2000-01-01 local time.");
 		f.AddParam("dateStr");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			Value date = ctx.GetArg(0);
@@ -2657,6 +2717,7 @@ public static class ShellIntrinsics {
 		// (meaning now), a number (a date value: seconds since 2000-01-01 local),
 		// or a string (parsed as a date).  `format` is a .NET-style format string.
 		f = Intrinsic.Create("_dateStr");
+		f.SetNote("Format a date value (or date string, or null for now) as a string, using the given format.");
 		f.AddParam("date");
 		f.AddParam("format", Value.make_string("yyyy-MM-dd HH:mm:ss"));
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -2688,6 +2749,7 @@ public static class ShellIntrinsics {
 		// Search path comes from the MS_IMPORT_PATH env var (see SplitImportPath);
 		// defaults to kDefaultImportPath.
 		f = Intrinsic.Create("import");
+		f.SetNote("Load and run the named library module, storing its contents in a variable of the same name.");
 		f.AddParam("libname", Value.emptyString);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			if (!partialResult.done) {

@@ -968,6 +968,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	// ── RawData methods ───────────────────────────────────────────────────
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the size of the buffer, in bytes.");
 	f.AddParam("self", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -981,6 +982,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// resize(bytes) — allocate / reallocate buffer; copies existing data
 	f = Intrinsic::Create("");
+	f.SetNote("Change the size of the buffer, in bytes, keeping existing data.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("bytes", Value(32.0));
@@ -997,6 +999,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	// resize stays: this class predates property setters and there is public
 	// code that calls it, so these two are deliberately the same thing twice.
 	f = Intrinsic::Create("");
+	f.SetNote("Set the size of the buffer, in bytes, keeping existing data.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("value", Value::zero);
@@ -1012,6 +1015,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	// Typed getter/setter factory lambdas.
 	// byte / setByte
 	f = Intrinsic::Create("");
+	f.SetNote("Return the unsigned 8-bit integer at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1028,6 +1032,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("byte");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as an unsigned 8-bit integer at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1048,6 +1053,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// sbyte / setSbyte
 	f = Intrinsic::Create("");
+	f.SetNote("Return the signed 8-bit integer at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1064,6 +1070,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("sbyte");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as a signed 8-bit integer at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1084,6 +1091,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// ushort / setUshort / short / setShort
 	f = Intrinsic::Create("");
+	f.SetNote("Return the unsigned 16-bit integer at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1103,6 +1111,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("ushort");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as an unsigned 16-bit integer at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1125,6 +1134,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("setUshort");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the signed 16-bit integer at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1144,6 +1154,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("short");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as a signed 16-bit integer at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1167,6 +1178,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// uint / setUint / int / setInt
 	f = Intrinsic::Create("");
+	f.SetNote("Return the unsigned 32-bit integer at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1186,6 +1198,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("uint");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as an unsigned 32-bit integer at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1208,6 +1221,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("setUint");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the signed 32-bit integer at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1227,6 +1241,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("int");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as a signed 32-bit integer at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1250,6 +1265,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// float / setFloat / double / setDouble
 	f = Intrinsic::Create("");
+	f.SetNote("Return the 32-bit floating-point number at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1269,6 +1285,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("float");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as a 32-bit floating-point number at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1291,6 +1308,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("setFloat");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the 64-bit floating-point number at the given byte offset.");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1310,6 +1328,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("double");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store value as a 64-bit floating-point number at the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1333,6 +1352,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// utf8 / setUtf8
 	f = Intrinsic::Create("");
+	f.SetNote("Decode UTF-8 text starting at the given offset, reading the given number of bytes (or to the end, if -1).");
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
 	f.AddParam("bytes", Value(-1.0));
@@ -1351,6 +1371,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_rdKeys.Add("utf8");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Store a string as UTF-8 at the given offset, returning the number of bytes written.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("offset", Value::zero);
@@ -1373,6 +1394,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhStart = Intrinsic::Count();
 
 	f = Intrinsic::Create("");
+	f.SetNote("Close the file.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1386,6 +1408,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("close");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return 1 if the file is still open, else 0.");
 	f.AddParam("self", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -1396,6 +1419,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("isOpen");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Write a string to the file.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("data", Value::emptyString);
@@ -1410,6 +1434,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("write");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Write a string to the file, followed by a line break.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("data", Value::emptyString);
@@ -1424,6 +1449,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("writeLine");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Read up to codePointCount characters as a string, or the rest of the file if -1.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("codePointCount", Value(-1.0));
@@ -1437,6 +1463,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("read");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Read the next line of the file, without its line break.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1449,6 +1476,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("readLine");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the current read/write position, in bytes from the start of the file.");
 	f.AddParam("self", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -1460,6 +1488,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("position");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Move the read/write position to the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("pos", Value::zero);
@@ -1476,6 +1505,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	// position = n -- the same seek, spelled as an assignment.  seek stays,
 	// for the same reason resize does.
 	f = Intrinsic::Create("");
+	f.SetNote("Move the read/write position to the given byte offset.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("self", Value::Null);
 	f.AddParam("value", Value::zero);
@@ -1490,6 +1520,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fhKeys.Add("position=");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return 1 if the read position is at the end of the file, else 0.");
 	f.AddParam("self", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value self = ctx.GetArg(0);
@@ -1504,12 +1535,14 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmStart = Intrinsic::Count();
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the current working directory.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value::make_string(FsCurrentDir()));
 	});
 	_fmKeys.Add("curdir");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Change the current working directory.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1523,6 +1556,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	// assignment.  Like setdir, it reports failure as an error value, which
 	// from a setter halts at the assignment that caused it.
 	f = Intrinsic::Create("");
+	f.SetNote("Change the current working directory.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("value", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1533,6 +1567,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("curdir=");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return a list of the names of the files and directories within the given directory.");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(FsChildren(ctx.GetArg(0).ToString(nullptr)));
@@ -1540,6 +1575,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("children");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return just the file name from path (the part after the last slash).");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value::make_string(FsBasename(ctx.GetArg(0).ToString(nullptr))));
@@ -1547,6 +1583,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("name");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the directory part of path.");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value::make_string(FsDirname(ctx.GetArg(0).ToString(nullptr))));
@@ -1554,6 +1591,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("parent");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Join a directory path and a file name into one path.");
 	f.AddParam("parentPath", Value::emptyString);
 	f.AddParam("childName", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1562,6 +1600,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("child");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return 1 if a file or directory exists at path, else 0.");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value(FsExists(ctx.GetArg(0).ToString(nullptr)) ? 1.0 : 0.0));
@@ -1569,6 +1608,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("exists");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return a map with path, isDirectory, size, and date for the given file, or null if it does not exist.");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value info = FsInfo(ctx.GetArg(0).ToString(nullptr));
@@ -1577,6 +1617,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("info");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Create a new directory.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1587,6 +1628,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("makedir");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Move or rename a file.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("oldPath", Value::emptyString);
 	f.AddParam("newPath", Value::emptyString);
@@ -1599,6 +1641,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("move");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Copy a file.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("oldPath", Value::emptyString);
 	f.AddParam("newPath", Value::emptyString);
@@ -1611,6 +1654,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("copy");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Delete a file, or an empty directory.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1621,6 +1665,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("delete");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the contents of a text file as a list of strings, one per line.");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value v = FsReadLines(ctx.GetArg(0).ToString(nullptr));
@@ -1629,6 +1674,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("readLines");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Write a list of strings to a text file, one per line, replacing any previous contents.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("path", Value::emptyString);
 	f.AddParam("lines", Value::Null);
@@ -1639,6 +1685,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("writeLines");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Return the contents of a file as a RawData object.");
 	f.AddParam("path", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(FsLoadRaw(ctx.GetArg(0).ToString(nullptr)));
@@ -1646,6 +1693,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	_fmKeys.Add("loadRaw");
 
 	f = Intrinsic::Create("");
+	f.SetNote("Write a RawData object to a file.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("path", Value::emptyString);
 	f.AddParam("data", Value::Null);
@@ -1657,6 +1705,7 @@ void ShellIntrinsics::InitFileIntrinsics() {
 
 	// open(path, mode) — return a FileHandle instance or an error
 	f = Intrinsic::Create("");
+	f.SetNote("Open a file in the given mode (r, w, a, or r+), returning a FileHandle.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("path", Value::emptyString);
 	f.AddParam("mode", Value::make_string("r+"));
@@ -1675,16 +1724,19 @@ void ShellIntrinsics::InitFileIntrinsics() {
 	// ── Global intrinsics ─────────────────────────────────────────────────
 
 	f = Intrinsic::Create("file");
+	f.SetNote("Return the file module: functions for working with files and directories.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GetFileModuleMap());
 	});
 
 	f = Intrinsic::Create("FileHandle");
+	f.SetNote("Return the FileHandle class, the type of open files returned by file.open.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GetFileHandleClassMap());
 	});
 
 	f = Intrinsic::Create("RawData");
+	f.SetNote("Return the RawData class, a buffer of binary data.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GetRawDataClassMap());
 	});
@@ -1719,6 +1771,7 @@ void ShellIntrinsics::InitKeyIntrinsics() {
 
 	// available — true if a keystroke is waiting.
 	f = Intrinsic::Create("");
+	f.SetNote("Return 1 if a keystroke is waiting to be read, else 0.  Does not wait.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(Value::Truth(KeyAvailableImpl()));
 	});
@@ -1726,6 +1779,7 @@ void ShellIntrinsics::InitKeyIntrinsics() {
 
 	// get — block for the next keystroke, return it as a one-char string.
 	f = Intrinsic::Create("");
+	f.SetNote("Wait for the next keystroke, and return it as a one-character string.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value modMap = GetKeyModuleMap();
 		Value rawVal = Value::Null;
@@ -1743,6 +1797,7 @@ void ShellIntrinsics::InitKeyIntrinsics() {
 
 	// global `key` intrinsic — return the module map.
 	f = Intrinsic::Create("key");
+	f.SetNote("Return the key module, for single-keystroke keyboard input.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GetKeyModuleMap());
 	});
@@ -1782,6 +1837,7 @@ void ShellIntrinsics::Init() {
 	// child interpreter is that child's business, and must not shut down a
 	// host that is merely running it.  See VM.ExitRequested.
 	f = Intrinsic::Create("exit");
+	f.SetNote("Stop the program, returning resultCode as the process exit status.");
 	f.set_AffectsState(Boolean(true));
 	f.AddParam("resultCode", Value::Null);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1794,6 +1850,7 @@ void ShellIntrinsics::Init() {
 
 	// shellArgs — return the command-line arguments following the script path.
 	f = Intrinsic::Create("shellArgs");
+	f.SetNote("Return a list of the command-line arguments, starting with the script path.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GetShellArgs());
 	});
@@ -1801,6 +1858,7 @@ void ShellIntrinsics::Init() {
 	// env — return a map of all environment variables.
 	// Mutations to this map are synced to the real process environment inside `exec`.
 	f = Intrinsic::Create("env");
+	f.SetNote("Return a map of environment variables; changes to it are passed on to commands run with exec.");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		return IntrinsicResult(GetEnvMap());
 	});
@@ -1815,6 +1873,7 @@ void ShellIntrinsics::Init() {
 	// appended to errors on its own line.
 	// Uses the partialResult mechanism so the VM is not blocked while waiting.
 	f = Intrinsic::Create("exec");
+	f.SetNote("Run a shell command, returning a map with its output, errors, and status.  It is stopped after timeout seconds.");
 	f.AddParam("cmd", Value::emptyString);
 	f.AddParam("timeout", Value(30));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1841,6 +1900,7 @@ void ShellIntrinsics::Init() {
 	// now), a number (returned unchanged, already a date value), or a string
 	// (parsed via DateTimeUtils.ParseDate).
 	f = Intrinsic::Create("_dateVal");
+	f.SetNote("Convert a date string (or null for now) to a date value: seconds since 2000-01-01 local time.");
 	f.AddParam("dateStr");
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		Value date = ctx.GetArg(0);
@@ -1861,6 +1921,7 @@ void ShellIntrinsics::Init() {
 	// (meaning now), a number (a date value: seconds since 2000-01-01 local),
 	// or a string (parsed as a date).  `format` is a .NET-style format string.
 	f = Intrinsic::Create("_dateStr");
+	f.SetNote("Format a date value (or date string, or null for now) as a string, using the given format.");
 	f.AddParam("date");
 	f.AddParam("format", Value::make_string("yyyy-MM-dd HH:mm:ss"));
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
@@ -1892,6 +1953,7 @@ void ShellIntrinsics::Init() {
 	// Search path comes from the MS_IMPORT_PATH env var (see SplitImportPath);
 	// defaults to kDefaultImportPath.
 	f = Intrinsic::Create("import");
+	f.SetNote("Load and run the named library module, storing its contents in a variable of the same name.");
 	f.AddParam("libname", Value::emptyString);
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		if (!partialResult.done) {

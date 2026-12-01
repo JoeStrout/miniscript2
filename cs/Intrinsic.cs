@@ -28,6 +28,7 @@ public class Intrinsic {
 	// Set for an intrinsic that changes state (or returns nothing), so that an
 	// error argument it did not ask for terminates rather than being returned.
 	public Boolean AffectsState = false;
+	private String _note = "";  // brief documentation, shown by `info`
 	private FuncDef _funcDef = null;
 	private Value _funcRef = Value.Null;
 	private Value _nameValue = Value.Null;  // Name as a Value, for the VM's lookup table
@@ -169,6 +170,27 @@ public class Intrinsic {
 		AddParam(name, defaultValue);
 	}
 
+	// Set this intrinsic's note: brief documentation, which `info` reports
+	// just as it reports a MiniScript function's leading string.  It may be
+	// called at any point, before or after Code is set or the funcref is made.
+	public void SetNote(String note) {
+		_note = note;
+		if (_funcDef != null) _funcDef.Note = note;
+	}
+
+	public String GetNote() {
+		return _note;
+	}
+
+	// Set this intrinsic's note, and return its funcref -- handy where the
+	// funcref is stored in a map, e.g.:
+	//   module.MapSet("clamp", f.WithNote("Clamp x to the range [min, max]."));
+	// Like GetFunc, call it only after Code and every AddParam are set.
+	public Value WithNote(String note) {
+		SetNote(note);
+		return GetFunc();
+	}
+
 	public static Intrinsic GetByName(String name) {
 		Intrinsic result;
 		if (_byName.TryGetValue(name, out result)) return result;
@@ -217,6 +239,7 @@ public class Intrinsic {
 		def.NativeCallback = Code;
 		def.AcceptsErrorMask = _acceptsErrorMask;
 		def.AffectsState = AffectsState;
+		def.Note = _note;
 		return def;
 	}
 

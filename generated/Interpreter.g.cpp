@@ -95,12 +95,16 @@ void InterpreterStorage::DropProgram() {
 	compiledFunctions = nullptr;
 }
 void InterpreterStorage::StartVM() {
-	Interpreter _this(std::static_pointer_cast<InterpreterStorage>(shared_from_this()));
 	vm =  VM::New();
+	ConfigureVM();
+	vm.Reset(compiledFunctions, GetGlobals());
+}
+void InterpreterStorage::ConfigureVM() {
+	Interpreter _this(std::static_pointer_cast<InterpreterStorage>(shared_from_this()));
 	vm.SetInterpreter(_this);
 	vm.SetMaxCallDepth(MaxCallDepth);
 	vm.set_MemoryLimit(MemoryLimit);
-	vm.Reset(compiledFunctions, GetGlobals());
+	vm.SetIntrinsics(Intrinsics);
 }
 void InterpreterStorage::Compile() {
 	if (!IsNull(vm)) return;		// already compiled
@@ -216,7 +220,6 @@ void InterpreterStorage::Step() {
 	}
 }
 void InterpreterStorage::REPL(String sourceLine,double timeLimit) {
-	Interpreter _this(std::static_pointer_cast<InterpreterStorage>(shared_from_this()));
 	if (IsNull(sourceLine)) sourceLine = "";
 
 	// Accumulate source lines
@@ -289,9 +292,7 @@ void InterpreterStorage::REPL(String sourceLine,double timeLimit) {
 	// one every line -- there is no first-line special case, and nothing is
 	// rebound onto the new @main's registers.
 	if (IsNull(vm)) vm =  VM::New();
-	vm.SetInterpreter(_this);
-	vm.SetMaxCallDepth(MaxCallDepth);
-	vm.set_MemoryLimit(MemoryLimit);
+	ConfigureVM();
 	vm.Reset(functions, GetGlobals());
 	_pendingSource = nullptr;
 	_replHasImplicitOutput = hasImplicitOutput;

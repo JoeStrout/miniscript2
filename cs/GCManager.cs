@@ -194,6 +194,7 @@ public static class GCManager {
 
 	private static List<MarkCallback> _markCallbackFns = null;
 	private static List<object> _markCallbackData = null;
+	private static List<Int32> _freeMarkSlots = null;  // unregistered slots, for reuse
 
 	public static void Init() {
 		if (_roots != null) return;	// already initialized
@@ -208,6 +209,7 @@ public static class GCManager {
 		_roots          = new List<Value>();
 		_markCallbackFns  = new List<MarkCallback>();
 		_markCallbackData = new List<object>();
+		_freeMarkSlots    = new List<Int32>();
 
 		// Install the unassigned-location sentinel.  The Value itself belongs to
 		// the value layer (Value.Unassigned, see cs/Value.cs) so that
@@ -411,16 +413,37 @@ public static class GCManager {
 		_roots.Clear();
 	}
 
-	public static void RegisterMarkCallback(MarkCallback fn, object userData) {
+	// Register a mark callback, returning its slot, which can be passed to
+	// UnregisterMarkCallbackSlot to unregister it in O(1).
+	public static Int32 RegisterMarkCallback(MarkCallback fn, object userData) {
+		Int32 n = _freeMarkSlots.Count;
+		if (n > 0) {
+			Int32 slot = _freeMarkSlots[n - 1];
+			_freeMarkSlots.RemoveAt(n - 1);
+			_markCallbackFns[slot] = fn;
+			_markCallbackData[slot] = userData;
+			return slot;
+		}
 		_markCallbackFns.Add(fn);
 		_markCallbackData.Add(userData);
+		return _markCallbackFns.Count - 1;
 	}
 
+	// Unregister the mark callback in the given slot (as returned by
+	// RegisterMarkCallback).  The slot is left empty, for reuse.
+	public static void UnregisterMarkCallbackSlot(Int32 slot) {
+		if (slot < 0 || slot >= _markCallbackFns.Count || _markCallbackFns[slot] == null) return;
+		_markCallbackFns[slot] = null;
+		_markCallbackData[slot] = null;
+		_freeMarkSlots.Add(slot);
+	}
+
+	// Unregister a mark callback by function and user data.  This has to search
+	// for it; UnregisterMarkCallbackSlot is faster, if you kept the slot.
 	public static void UnregisterMarkCallback(MarkCallback fn, object userData) {
 		for (Int32 i = 0; i < _markCallbackFns.Count; i++) {
 			if (_markCallbackFns[i] == fn && _markCallbackData[i] == userData) {
-				_markCallbackFns.RemoveAt(i);
-				_markCallbackData.RemoveAt(i);
+				UnregisterMarkCallbackSlot(i);
 				return;
 			}
 		}
@@ -580,7 +603,7 @@ public static class GCManager {
 		// globals map, which the Interpreter roots.  Marking order does not
 		// otherwise matter.
 		for (Int32 i = 0; i < _markCallbackFns.Count; i++) {
-			_markCallbackFns[i](_markCallbackData[i]);
+			if (_markCallbackFns[i] != null) _markCallbackFns[i](_markCallbackData[i]);
 		}
 
 		// 2b. Mark from explicit roots.

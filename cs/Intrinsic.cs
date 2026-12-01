@@ -33,8 +33,12 @@ public class Intrinsic {
 	private Value _nameValue = Value.Null;  // Name as a Value, for the VM's lookup table
 
 	private static List<Intrinsic> _all = new List<Intrinsic>();
+	private static List<Intrinsic> _unregistered = new List<Intrinsic>();
 	private static Dictionary<String, Intrinsic> _byName = new Dictionary<String, Intrinsic>();
 	private static Boolean _initialized = false;
+	private static Boolean _creatingCore = false;  // true while CoreIntrinsics.Init runs
+	private static Int32 _version = 0;  // bumped whenever an intrinsic is registered
+	private Boolean _isCore = false;
 	private static Boolean _markCallbackRegistered = false;
 
 	// Short-name registry: maps known Values (e.g. type maps) to display names.
@@ -49,6 +53,10 @@ public class Intrinsic {
 	public static void MarkRoots(object user_data) {
 		for (Int32 i = 0; i < _all.Count; i++) {
 			List<Value> defaults = _all[i]._paramDefaults;
+			for (Int32 j = 0; j < defaults.Count; j++) GCManager.Mark(defaults[j]);
+		}
+		for (Int32 i = 0; i < _unregistered.Count; i++) {
+			List<Value> defaults = _unregistered[i]._paramDefaults;
 			for (Int32 j = 0; j < defaults.Count; j++) GCManager.Mark(defaults[j]);
 		}
 		for (Int32 i = 0; i < _shortNameKeys.Count; i++) GCManager.Mark(_shortNameKeys[i]);
@@ -80,24 +88,63 @@ public class Intrinsic {
 
 	public Intrinsic() {}
 
+	// Register the core intrinsics, if that hasn't been done yet.
+	public static void EnsureInitialized() {
+		if (_initialized) return;
+		_initialized = true;
+		_creatingCore = true;
+		CoreIntrinsics.Init();
+		_creatingCore = false;
+	}
+
 	// Return the number of intrinsics (initializing them if needed).
 	public static Int32 Count() {
-		if (!_initialized) {
-			CoreIntrinsics.Init();
-			_initialized = true;
-		}
+		EnsureInitialized();
 		return _all.Count;
 	}
 
+	// A number that changes whenever an intrinsic is registered (so that
+	// IntrinsicSet.Default knows when to rebuild).
+	public static Int32 Version() {
+		return _version;
+	}
+
+	// Create an intrinsic and register it: every VM has it, unless its host
+	// gives the VM an IntrinsicSet without it.  Creating one with the name of
+	// an existing intrinsic replaces that one, in VMs reset from now on.
 	public static Intrinsic Create(String name) {
+		Intrinsic result = NewIntrinsic(name);
+		result._isCore = _creatingCore;
+		_all.Add(result);
+		_byName[name] = result;
+		_version++;
+		return result;
+	}
+
+	// Create an intrinsic without registering it: no VM has it unless its host
+	// adds it to an IntrinsicSet (IntrinsicSet.Add(Intrinsic)).  Use this for
+	// an intrinsic only some VMs should have, or a different version of a
+	// registered one for some VMs.  Like every intrinsic, it lives for the
+	// rest of the process, so create it once, not per VM.
+	public static Intrinsic CreateUnregistered(String name) {
+		Intrinsic result = NewIntrinsic(name);
+		_unregistered.Add(result);
+		return result;
+	}
+
+	private static Intrinsic NewIntrinsic(String name) {
 		EnsureMarkCallback();
 		Intrinsic result = new Intrinsic();
 		result.Name = name;
 		result._paramNames = new List<String>();
 		result._paramDefaults = new List<Value>();
-		_all.Add(result);
-		_byName[name] = result;
 		return result;
+	}
+
+	// True if this intrinsic was registered by CoreIntrinsics (rather than
+	// by ShellIntrinsics or the host).
+	public Boolean IsCore() {
+		return _isCore;
 	}
 
 	public void AddParam(String name) {
@@ -152,6 +199,12 @@ public class Intrinsic {
 		return _funcRef;
 	}
 
+	// This intrinsic's name, as a (permanently rooted) Value.
+	public Value NameValue() {
+		EnsureBuilt();
+		return _nameValue;
+	}
+
 	// Build a FuncDef from this intrinsic's definition.
 	public FuncDef BuildFuncDef() {
 		FuncDef def = new FuncDef();
@@ -167,27 +220,11 @@ public class Intrinsic {
 		return def;
 	}
 
-	// Populate the VM's intrinsics name->funcref table.  Intrinsic FuncDefs and
-	// their funcref Values are built once (lazily) and shared across all VMs.
-	// Keyed by name Value rather than String, so the VM can look up a name
-	// it already holds as a Value without building a String first.
-	public static void RegisterAll(Dictionary<Value, Value> intrinsics) {
-		if (!_initialized) {
-			CoreIntrinsics.Init();
-			_initialized = true;
-		}
-		intrinsics.Clear();
-		for (Int32 i = 0; i < _all.Count; i++) {
-			Intrinsic intr = _all[i];
-			intr.EnsureBuilt();
-			intrinsics[intr._nameValue] = intr._funcRef;
-		}
-		// Note: do NOT invalidate the type map templates here.  They are GC roots
-		// (CoreIntrinsics.MarkRoots) and built lazily, so there is nothing to
-		// rebuild; doing it per VM would discard methods a host added to them
-		// during its own setup, and clear the short names it registered.  (Each
-		// program's own type maps live on its Globals; see Globals.ListType.)
-	}
+	// (Which intrinsics a VM has is up to its IntrinsicSet; see IntrinsicSet.cs.
+	// Note that a VM never rebuilds the built-in type maps: they are GC roots
+	// (CoreIntrinsics.MarkRoots), built lazily, and a host may have added
+	// methods to them during its own setup.  Each program's own type maps live
+	// on its Globals; see Globals.ListType.)
 }
 
 }

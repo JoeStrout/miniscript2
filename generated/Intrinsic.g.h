@@ -33,8 +33,12 @@ class IntrinsicStorage : public std::enable_shared_from_this<IntrinsicStorage> {
 	private: Value _funcRef = Value::Null;
 	private: Value _nameValue = Value::Null; // Name as a Value, for the VM's lookup table
 	private: static List<Intrinsic> _all;
+	private: static List<Intrinsic> _unregistered;
 	private: static Dictionary<String, Intrinsic> _byName;
 	private: static Boolean _initialized;
+	private: static Boolean _creatingCore; // true while CoreIntrinsics.Init runs
+	private: static Int32 _version; // bumped whenever an intrinsic is registered
+	private: Boolean _isCore = Boolean(false);
 	private: static Boolean _markCallbackRegistered;
 	private: static List<Value> _shortNameKeys;
 	private: static List<String> _shortNameVals;
@@ -60,10 +64,33 @@ class IntrinsicStorage : public std::enable_shared_from_this<IntrinsicStorage> {
 	public: static String GetShortName(Value v);
 	public: IntrinsicStorage() {}
 
+	// Register the core intrinsics, if that hasn't been done yet.
+	public: static void EnsureInitialized();
+
 	// Return the number of intrinsics (initializing them if needed).
 	public: static Int32 Count();
 
+	// A number that changes whenever an intrinsic is registered (so that
+	// IntrinsicSet.Default knows when to rebuild).
+	public: static Int32 Version();
+
+	// Create an intrinsic and register it: every VM has it, unless its host
+	// gives the VM an IntrinsicSet without it.  Creating one with the name of
+	// an existing intrinsic replaces that one, in VMs reset from now on.
 	public: static Intrinsic Create(String name);
+
+	// Create an intrinsic without registering it: no VM has it unless its host
+	// adds it to an IntrinsicSet (IntrinsicSet.Add(Intrinsic)).  Use this for
+	// an intrinsic only some VMs should have, or a different version of a
+	// registered one for some VMs.  Like every intrinsic, it lives for the
+	// rest of the process, so create it once, not per VM.
+	public: static Intrinsic CreateUnregistered(String name);
+
+	private: static Intrinsic NewIntrinsic(String name);
+
+	// True if this intrinsic was registered by CoreIntrinsics (rather than
+	// by ShellIntrinsics or the host).
+	public: Boolean IsCore();
 
 	public: void AddParam(String name);
 
@@ -88,14 +115,17 @@ class IntrinsicStorage : public std::enable_shared_from_this<IntrinsicStorage> {
 
 	public: Value GetFunc();
 
+	// This intrinsic's name, as a (permanently rooted) Value.
+	public: Value NameValue();
+
 	// Build a FuncDef from this intrinsic's definition.
 	public: FuncDef BuildFuncDef();
 
-	// Populate the VM's intrinsics name->funcref table.  Intrinsic FuncDefs and
-	// their funcref Values are built once (lazily) and shared across all VMs.
-	// Keyed by name Value rather than String, so the VM can look up a name
-	// it already holds as a Value without building a String first.
-	public: static void RegisterAll(Dictionary<Value, Value> intrinsics);
+	// (Which intrinsics a VM has is up to its IntrinsicSet; see IntrinsicSet.cs.
+	// Note that a VM never rebuilds the built-in type maps: they are GC roots
+	// (CoreIntrinsics.MarkRoots), built lazily, and a host may have added
+	// methods to them during its own setup.  Each program's own type maps live
+	// on its Globals; see Globals.ListType.)
 }; // end of class IntrinsicStorage
 
 struct Intrinsic {
@@ -128,10 +158,18 @@ struct Intrinsic {
 	private: void set__nameValue(Value _v) const; // Name as a Value, for the VM's lookup table
 	private: List<Intrinsic>& _all() const;
 	private: void set__all(List<Intrinsic> _v) const;
+	private: List<Intrinsic>& _unregistered() const;
+	private: void set__unregistered(List<Intrinsic> _v) const;
 	private: Dictionary<String, Intrinsic>& _byName() const;
 	private: void set__byName(Dictionary<String, Intrinsic> _v) const;
 	private: Boolean _initialized() const;
 	private: void set__initialized(Boolean _v) const;
+	private: Boolean _creatingCore() const; // true while CoreIntrinsics.Init runs
+	private: void set__creatingCore(Boolean _v) const; // true while CoreIntrinsics.Init runs
+	private: Int32 _version() const; // bumped whenever an intrinsic is registered
+	private: void set__version(Int32 _v) const; // bumped whenever an intrinsic is registered
+	private: Boolean _isCore() const;
+	private: void set__isCore(Boolean _v) const;
 	private: Boolean _markCallbackRegistered() const;
 	private: void set__markCallbackRegistered(Boolean _v) const;
 	private: List<Value>& _shortNameKeys() const;
@@ -162,10 +200,33 @@ struct Intrinsic {
 		return Intrinsic(std::make_shared<IntrinsicStorage>());
 	}
 
+	// Register the core intrinsics, if that hasn't been done yet.
+	public: static void EnsureInitialized() { return IntrinsicStorage::EnsureInitialized(); }
+
 	// Return the number of intrinsics (initializing them if needed).
 	public: static Int32 Count() { return IntrinsicStorage::Count(); }
 
+	// A number that changes whenever an intrinsic is registered (so that
+	// IntrinsicSet.Default knows when to rebuild).
+	public: static Int32 Version() { return IntrinsicStorage::Version(); }
+
+	// Create an intrinsic and register it: every VM has it, unless its host
+	// gives the VM an IntrinsicSet without it.  Creating one with the name of
+	// an existing intrinsic replaces that one, in VMs reset from now on.
 	public: static Intrinsic Create(String name) { return IntrinsicStorage::Create(name); }
+
+	// Create an intrinsic without registering it: no VM has it unless its host
+	// adds it to an IntrinsicSet (IntrinsicSet.Add(Intrinsic)).  Use this for
+	// an intrinsic only some VMs should have, or a different version of a
+	// registered one for some VMs.  Like every intrinsic, it lives for the
+	// rest of the process, so create it once, not per VM.
+	public: static Intrinsic CreateUnregistered(String name) { return IntrinsicStorage::CreateUnregistered(name); }
+
+	private: static Intrinsic NewIntrinsic(String name) { return IntrinsicStorage::NewIntrinsic(name); }
+
+	// True if this intrinsic was registered by CoreIntrinsics (rather than
+	// by ShellIntrinsics or the host).
+	public: inline Boolean IsCore() const;
 
 	public: inline void AddParam(String name) const;
 
@@ -190,14 +251,11 @@ struct Intrinsic {
 
 	public: inline Value GetFunc() const;
 
+	// This intrinsic's name, as a (permanently rooted) Value.
+	public: inline Value NameValue() const;
+
 	// Build a FuncDef from this intrinsic's definition.
 	public: inline FuncDef BuildFuncDef() const;
-
-	// Populate the VM's intrinsics name->funcref table.  Intrinsic FuncDefs and
-	// their funcref Values are built once (lazily) and shared across all VMs.
-	// Keyed by name Value rather than String, so the VM can look up a name
-	// it already holds as a Value without building a String first.
-	public: static void RegisterAll(Dictionary<Value, Value> intrinsics) { return IntrinsicStorage::RegisterAll(intrinsics); }
 }; // end of struct Intrinsic
 
 // INLINE METHODS
@@ -223,21 +281,31 @@ inline Value Intrinsic::_nameValue() const { return get()->_nameValue; } // Name
 inline void Intrinsic::set__nameValue(Value _v) const { get()->_nameValue = _v; } // Name as a Value, for the VM's lookup table
 inline List<Intrinsic>& Intrinsic::_all() const { return get()->_all; }
 inline void Intrinsic::set__all(List<Intrinsic> _v) const { get()->_all = _v; }
+inline List<Intrinsic>& Intrinsic::_unregistered() const { return get()->_unregistered; }
+inline void Intrinsic::set__unregistered(List<Intrinsic> _v) const { get()->_unregistered = _v; }
 inline Dictionary<String, Intrinsic>& Intrinsic::_byName() const { return get()->_byName; }
 inline void Intrinsic::set__byName(Dictionary<String, Intrinsic> _v) const { get()->_byName = _v; }
 inline Boolean Intrinsic::_initialized() const { return get()->_initialized; }
 inline void Intrinsic::set__initialized(Boolean _v) const { get()->_initialized = _v; }
+inline Boolean Intrinsic::_creatingCore() const { return get()->_creatingCore; } // true while CoreIntrinsics.Init runs
+inline void Intrinsic::set__creatingCore(Boolean _v) const { get()->_creatingCore = _v; } // true while CoreIntrinsics.Init runs
+inline Int32 Intrinsic::_version() const { return get()->_version; } // bumped whenever an intrinsic is registered
+inline void Intrinsic::set__version(Int32 _v) const { get()->_version = _v; } // bumped whenever an intrinsic is registered
+inline Boolean Intrinsic::_isCore() const { return get()->_isCore; }
+inline void Intrinsic::set__isCore(Boolean _v) const { get()->_isCore = _v; }
 inline Boolean Intrinsic::_markCallbackRegistered() const { return get()->_markCallbackRegistered; }
 inline void Intrinsic::set__markCallbackRegistered(Boolean _v) const { get()->_markCallbackRegistered = _v; }
 inline List<Value>& Intrinsic::_shortNameKeys() const { return get()->_shortNameKeys; }
 inline void Intrinsic::set__shortNameKeys(List<Value> _v) const { get()->_shortNameKeys = _v; }
 inline List<String>& Intrinsic::_shortNameVals() const { return get()->_shortNameVals; }
 inline void Intrinsic::set__shortNameVals(List<String> _v) const { get()->_shortNameVals = _v; }
+inline Boolean Intrinsic::IsCore() const { return get()->IsCore(); }
 inline void Intrinsic::AddParam(String name) const { return get()->AddParam(name); }
 inline void Intrinsic::AddParam(String name,Value defaultValue) const { return get()->AddParam(name, defaultValue); }
 inline void Intrinsic::AddParam(String name,Value defaultValue,Boolean acceptsError) const { return get()->AddParam(name, defaultValue, acceptsError); }
 inline void Intrinsic::EnsureBuilt() const { return get()->EnsureBuilt(); }
 inline Value Intrinsic::GetFunc() const { return get()->GetFunc(); }
+inline Value Intrinsic::NameValue() const { return get()->NameValue(); }
 inline FuncDef Intrinsic::BuildFuncDef() const { return get()->BuildFuncDef(); }
 
 } // end of namespace MiniScript

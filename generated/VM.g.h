@@ -14,6 +14,7 @@
 #include "GCManager.g.h"
 #include "Globals.g.h"
 #include "CoreIntrinsics.g.h"
+#include "IntrinsicSet.g.h"
 
 namespace MiniScript {
 
@@ -73,8 +74,11 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	public: static const Int32 DefaultMaxCallDepth;
 	private: Int32 _maxCallDepth = DefaultMaxCallDepth;
 	private: static const Int32 MaxStackSlots;
-	private: Dictionary<Value, Value> _intrinsics; // intrinsic name -> FuncRef Value
+	private: IntrinsicSet _intrinsicSet = nullptr; // what intrinsics this VM has
+	private: Boolean _intrinsicSetChosen = Boolean(false); // false: IntrinsicSet.Default, as of Reset
+	private: Dictionary<Value, Value> _intrinsics; // _intrinsicSet's name -> FuncRef table
 	private: Value _intrinsicsMap; // the `intrinsics` map for this VM, built lazily
+	private: Int32 _markSlot = -1;
 	public: Int32 PC;
 	public: FuncDef CurrentFunction;
 	public: Boolean IsRunning;
@@ -107,6 +111,8 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	// Hard backstop on the register stack size, in slots.  The call-depth limit
 	// is what normally stops runaway recursion; this just keeps the register
 	// stack from growing without bound (or overflowing Int32 when doubling).
+
+	// GC mark-callback slot, for unregistering.
 
 	// Execution state (persistent across RunSteps calls)
 
@@ -199,10 +205,20 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	public: Value ErrorType();
 
 	// The `intrinsics` map: name -> funcref for every intrinsic this VM has,
-	// in registration order, frozen.  Built from this VM's own intrinsics table
-	// rather than the process-wide registry, so it lists exactly what this VM's
-	// code can reach by name.
+	// in the order of its IntrinsicSet, frozen.  It lists exactly what this
+	// VM's code can reach by name.
 	public: Value IntrinsicsMap();
+
+	// Give this VM the intrinsics it should have (see IntrinsicSet).  This
+	// freezes the set.  Pass null to go back to the default: every registered
+	// intrinsic, as of each Reset.  Takes effect at once, though normally a
+	// host calls it before Reset.
+	public: void SetIntrinsics(IntrinsicSet set);
+
+	// The intrinsics this VM has (null until its first Reset, if not set).
+	public: IntrinsicSet GetIntrinsics();
+
+	private: void SetIntrinsicSet(IntrinsicSet set);
 	private: Value pendingSelf;
 	private: Value pendingSuper;
 	private: bool hasPendingContext;
@@ -333,7 +349,9 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 
 	// stackSlots and callSlots are the *initial* sizes of the register stack and
 	// call stack; both grow as needed (the call stack up to the max call depth).
-	public: VMStorage(Int32 stackSlots=10240, Int32 callSlots=256);
+	// The defaults are small, so a VM costs little memory until it needs more
+	// (a VM parked waiting on I/O, say); growing is cheap, and rare.
+	public: VMStorage(Int32 stackSlots=256, Int32 callSlots=16);
 
 	private: void InitVM(Int32 stackSlots, Int32 callSlots);
 
@@ -775,10 +793,16 @@ struct VM {
 	private: Int32 _maxCallDepth() const;
 	private: void set__maxCallDepth(Int32 _v) const;
 	private: Int32 MaxStackSlots() const;
-	private: Dictionary<Value, Value>& _intrinsics() const; // intrinsic name -> FuncRef Value
-	private: void set__intrinsics(Dictionary<Value, Value> _v) const; // intrinsic name -> FuncRef Value
+	private: IntrinsicSet& _intrinsicSet() const; // what intrinsics this VM has
+	private: void set__intrinsicSet(IntrinsicSet _v) const; // what intrinsics this VM has
+	private: Boolean _intrinsicSetChosen() const; // false: IntrinsicSet.Default, as of Reset
+	private: void set__intrinsicSetChosen(Boolean _v) const; // false: IntrinsicSet.Default, as of Reset
+	private: Dictionary<Value, Value>& _intrinsics() const; // _intrinsicSet's name -> FuncRef table
+	private: void set__intrinsics(Dictionary<Value, Value> _v) const; // _intrinsicSet's name -> FuncRef table
 	private: Value _intrinsicsMap() const; // the `intrinsics` map for this VM, built lazily
 	private: void set__intrinsicsMap(Value _v) const; // the `intrinsics` map for this VM, built lazily
+	private: Int32 _markSlot() const;
+	private: void set__markSlot(Int32 _v) const;
 	public: Int32 PC() const;
 	public: void set_PC(Int32 _v) const;
 	public: FuncDef& CurrentFunction() const;
@@ -827,6 +851,8 @@ struct VM {
 	// Hard backstop on the register stack size, in slots.  The call-depth limit
 	// is what normally stops runaway recursion; this just keeps the register
 	// stack from growing without bound (or overflowing Int32 when doubling).
+
+	// GC mark-callback slot, for unregistering.
 
 	// Execution state (persistent across RunSteps calls)
 
@@ -919,10 +945,20 @@ struct VM {
 	public: inline Value ErrorType() const;
 
 	// The `intrinsics` map: name -> funcref for every intrinsic this VM has,
-	// in registration order, frozen.  Built from this VM's own intrinsics table
-	// rather than the process-wide registry, so it lists exactly what this VM's
-	// code can reach by name.
+	// in the order of its IntrinsicSet, frozen.  It lists exactly what this
+	// VM's code can reach by name.
 	public: inline Value IntrinsicsMap() const;
+
+	// Give this VM the intrinsics it should have (see IntrinsicSet).  This
+	// freezes the set.  Pass null to go back to the default: every registered
+	// intrinsic, as of each Reset.  Takes effect at once, though normally a
+	// host calls it before Reset.
+	public: inline void SetIntrinsics(IntrinsicSet set) const;
+
+	// The intrinsics this VM has (null until its first Reset, if not set).
+	public: inline IntrinsicSet GetIntrinsics() const;
+
+	private: inline void SetIntrinsicSet(IntrinsicSet set) const;
 	private: Value pendingSelf() const;
 	private: void set_pendingSelf(Value _v) const;
 	private: Value pendingSuper() const;
@@ -1070,7 +1106,9 @@ struct VM {
 
 	// stackSlots and callSlots are the *initial* sizes of the register stack and
 	// call stack; both grow as needed (the call stack up to the max call depth).
-	public: static VM New(Int32 stackSlots=10240, Int32 callSlots=256) {
+	// The defaults are small, so a VM costs little memory until it needs more
+	// (a VM parked waiting on I/O, say); growing is cheap, and rare.
+	public: static VM New(Int32 stackSlots=256, Int32 callSlots=16) {
 		return VM(std::make_shared<VMStorage>(stackSlots, callSlots));
 	}
 
@@ -1484,10 +1522,16 @@ inline Int32 VM::DefaultMaxCallDepth() const { return get()->DefaultMaxCallDepth
 inline Int32 VM::_maxCallDepth() const { return get()->_maxCallDepth; }
 inline void VM::set__maxCallDepth(Int32 _v) const { get()->_maxCallDepth = _v; }
 inline Int32 VM::MaxStackSlots() const { return get()->MaxStackSlots; }
-inline Dictionary<Value, Value>& VM::_intrinsics() const { return get()->_intrinsics; } // intrinsic name -> FuncRef Value
-inline void VM::set__intrinsics(Dictionary<Value, Value> _v) const { get()->_intrinsics = _v; } // intrinsic name -> FuncRef Value
+inline IntrinsicSet& VM::_intrinsicSet() const { return get()->_intrinsicSet; } // what intrinsics this VM has
+inline void VM::set__intrinsicSet(IntrinsicSet _v) const { get()->_intrinsicSet = _v; } // what intrinsics this VM has
+inline Boolean VM::_intrinsicSetChosen() const { return get()->_intrinsicSetChosen; } // false: IntrinsicSet.Default, as of Reset
+inline void VM::set__intrinsicSetChosen(Boolean _v) const { get()->_intrinsicSetChosen = _v; } // false: IntrinsicSet.Default, as of Reset
+inline Dictionary<Value, Value>& VM::_intrinsics() const { return get()->_intrinsics; } // _intrinsicSet's name -> FuncRef table
+inline void VM::set__intrinsics(Dictionary<Value, Value> _v) const { get()->_intrinsics = _v; } // _intrinsicSet's name -> FuncRef table
 inline Value VM::_intrinsicsMap() const { return get()->_intrinsicsMap; } // the `intrinsics` map for this VM, built lazily
 inline void VM::set__intrinsicsMap(Value _v) const { get()->_intrinsicsMap = _v; } // the `intrinsics` map for this VM, built lazily
+inline Int32 VM::_markSlot() const { return get()->_markSlot; }
+inline void VM::set__markSlot(Int32 _v) const { get()->_markSlot = _v; }
 inline Int32 VM::PC() const { return get()->PC; }
 inline void VM::set_PC(Int32 _v) const { get()->PC = _v; }
 inline FuncDef& VM::CurrentFunction() const { return get()->CurrentFunction; }
@@ -1529,6 +1573,9 @@ inline Value VM::NumberType() const { return get()->NumberType(); }
 inline Value VM::FunctionType() const { return get()->FunctionType(); }
 inline Value VM::ErrorType() const { return get()->ErrorType(); }
 inline Value VM::IntrinsicsMap() const { return get()->IntrinsicsMap(); }
+inline void VM::SetIntrinsics(IntrinsicSet set) const { return get()->SetIntrinsics(set); }
+inline IntrinsicSet VM::GetIntrinsics() const { return get()->GetIntrinsics(); }
+inline void VM::SetIntrinsicSet(IntrinsicSet set) const { return get()->SetIntrinsicSet(set); }
 inline Value VM::pendingSelf() const { return get()->pendingSelf; }
 inline void VM::set_pendingSelf(Value _v) const { get()->pendingSelf = _v; }
 inline Value VM::pendingSuper() const { return get()->pendingSuper; }

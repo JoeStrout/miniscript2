@@ -96,6 +96,12 @@ public class Interpreter {
 	// VM.MemoryLimit.
 	public Int64 MemoryLimit = 0;
 
+	// Intrinsics: the intrinsics the program has -- what its code can reach
+	// by name (see IntrinsicSet); null for every registered intrinsic.  Applied
+	// to each VM this interpreter creates (freezing the set); to change an
+	// already-running program's, call vm.SetIntrinsics as well.
+	public IntrinsicSet Intrinsics = null;
+
 	protected String source;
 	protected Parser parser;
 	protected List<FuncDef> compiledFunctions;
@@ -316,10 +322,16 @@ public class Interpreter {
 	// ResetPreservingGlobals) the outgoing program's globals.
 	private void StartVM() {
 		vm = new VM();
+		ConfigureVM();
+		vm.Reset(compiledFunctions, GetGlobals());
+	}
+
+	// Apply this interpreter's settings to its VM.
+	private void ConfigureVM() {
 		vm.SetInterpreter(this);
 		vm.SetMaxCallDepth(MaxCallDepth);
 		vm.MemoryLimit = MemoryLimit;
-		vm.Reset(compiledFunctions, GetGlobals());
+		vm.SetIntrinsics(Intrinsics);
 	}
 
 	// 
@@ -602,9 +614,7 @@ public class Interpreter {
 		// one every line -- there is no first-line special case, and nothing is
 		// rebound onto the new @main's registers.
 		if (vm == null) vm = new VM();
-		vm.SetInterpreter(this);
-		vm.SetMaxCallDepth(MaxCallDepth);
-		vm.MemoryLimit = MemoryLimit;
+		ConfigureVM();
 		vm.Reset(functions, GetGlobals());
 		_pendingSource = null;
 		_replHasImplicitOutput = hasImplicitOutput;

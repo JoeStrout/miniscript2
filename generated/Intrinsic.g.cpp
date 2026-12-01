@@ -7,14 +7,21 @@
 namespace MiniScript {
 
 List<Intrinsic> IntrinsicStorage::_all =  List<Intrinsic>::New();
+List<Intrinsic> IntrinsicStorage::_unregistered =  List<Intrinsic>::New();
 Dictionary<String, Intrinsic> IntrinsicStorage::_byName =  Dictionary<String, Intrinsic>::New();
 Boolean IntrinsicStorage::_initialized = Boolean(false);
+Boolean IntrinsicStorage::_creatingCore = Boolean(false); // true while CoreIntrinsics.Init runs
+Int32 IntrinsicStorage::_version = 0; // bumped whenever an intrinsic is registered
 Boolean IntrinsicStorage::_markCallbackRegistered = Boolean(false);
 List<Value> IntrinsicStorage::_shortNameKeys =  List<Value>::New();
 List<String> IntrinsicStorage::_shortNameVals =  List<String>::New();
 void IntrinsicStorage::MarkRoots(object user_data) {
 	for (Int32 i = 0; i < _all.Count(); i++) {
 		List<Value> defaults = _all[i]._paramDefaults();
+		for (Int32 j = 0; j < defaults.Count(); j++) GCManager::Mark(defaults[j]);
+	}
+	for (Int32 i = 0; i < _unregistered.Count(); i++) {
+		List<Value> defaults = _unregistered[i]._paramDefaults();
 		for (Int32 j = 0; j < defaults.Count(); j++) GCManager::Mark(defaults[j]);
 	}
 	for (Int32 i = 0; i < _shortNameKeys.Count(); i++) GCManager::Mark(_shortNameKeys[i]);
@@ -39,22 +46,43 @@ String IntrinsicStorage::GetShortName(Value v) {
 	}
 	return nullptr;
 }
+void IntrinsicStorage::EnsureInitialized() {
+	if (_initialized) return;
+	_initialized = Boolean(true);
+	_creatingCore = Boolean(true);
+	CoreIntrinsics::Init();
+	_creatingCore = Boolean(false);
+}
 Int32 IntrinsicStorage::Count() {
-	if (!_initialized) {
-		CoreIntrinsics::Init();
-		_initialized = Boolean(true);
-	}
+	EnsureInitialized();
 	return _all.Count();
 }
+Int32 IntrinsicStorage::Version() {
+	return _version;
+}
 Intrinsic IntrinsicStorage::Create(String name) {
+	Intrinsic result = NewIntrinsic(name);
+	result.set__isCore(_creatingCore);
+	_all.Add(result);
+	_byName[name] = result;
+	_version++;
+	return result;
+}
+Intrinsic IntrinsicStorage::CreateUnregistered(String name) {
+	Intrinsic result = NewIntrinsic(name);
+	_unregistered.Add(result);
+	return result;
+}
+Intrinsic IntrinsicStorage::NewIntrinsic(String name) {
 	EnsureMarkCallback();
 	Intrinsic result =  Intrinsic::New();
 	result.set_Name(name);
 	result.set__paramNames( List<String>::New());
 	result.set__paramDefaults( List<Value>::New());
-	_all.Add(result);
-	_byName[name] = result;
 	return result;
+}
+Boolean IntrinsicStorage::IsCore() {
+	return _isCore;
 }
 void IntrinsicStorage::AddParam(String name) {
 	_paramNames.Add(name);
@@ -92,6 +120,10 @@ Value IntrinsicStorage::GetFunc() {
 	EnsureBuilt();
 	return _funcRef;
 }
+Value IntrinsicStorage::NameValue() {
+	EnsureBuilt();
+	return _nameValue;
+}
 FuncDef IntrinsicStorage::BuildFuncDef() {
 	FuncDef def =  FuncDef::New();
 	def.set_Name(Name);
@@ -104,23 +136,6 @@ FuncDef IntrinsicStorage::BuildFuncDef() {
 	def.set_AcceptsErrorMask(_acceptsErrorMask);
 	def.set_AffectsState(AffectsState);
 	return def;
-}
-void IntrinsicStorage::RegisterAll(Dictionary<Value, Value> intrinsics) {
-	if (!_initialized) {
-		CoreIntrinsics::Init();
-		_initialized = Boolean(true);
-	}
-	intrinsics.Clear();
-	for (Int32 i = 0; i < _all.Count(); i++) {
-		Intrinsic intr = _all[i];
-		intr.EnsureBuilt();
-		intrinsics[intr._nameValue()] = intr._funcRef();
-	}
-	// Note: do NOT invalidate the type map templates here.  They are GC roots
-	// (CoreIntrinsics.MarkRoots) and built lazily, so there is nothing to
-	// rebuild; doing it per VM would discard methods a host added to them
-	// during its own setup, and clear the short names it registered.  (Each
-	// program's own type maps live on its Globals; see Globals.ListType.)
 }
 
 } // end of namespace MiniScript

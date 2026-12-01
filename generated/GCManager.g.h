@@ -86,6 +86,7 @@ class GCManager {
 	private: static List<Value> _roots;
 	private: static List<MarkCallback> _markCallbackFns;
 	private: static List<object> _markCallbackData;
+	private: static List<Int32> _freeMarkSlots; // unregistered slots, for reuse
 
 	// Content-addressed intern table for short heap strings.
 	// Maps string content → InternedStrings slot index.
@@ -267,8 +268,16 @@ class GCManager {
 	public: static void RemoveRoot(Value v);
 	public: static void ClearRoots();
 
-	public: static void RegisterMarkCallback(MarkCallback fn, object userData);
+	// Register a mark callback, returning its slot, which can be passed to
+	// UnregisterMarkCallbackSlot to unregister it in O(1).
+	public: static Int32 RegisterMarkCallback(MarkCallback fn, object userData);
 
+	// Unregister the mark callback in the given slot (as returned by
+	// RegisterMarkCallback).  The slot is left empty, for reuse.
+	public: static void UnregisterMarkCallbackSlot(Int32 slot);
+
+	// Unregister a mark callback by function and user data.  This has to search
+	// for it; UnregisterMarkCallbackSlot is faster, if you kept the slot.
 	public: static void UnregisterMarkCallback(MarkCallback fn, object userData);
 
 	// ── GC cycle ─────────────────────────────────────────────────────────────

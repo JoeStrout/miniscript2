@@ -17,6 +17,7 @@ using static System.Runtime.CompilerServices.MethodImplOptions;
 // CPP: #include "value_string.h"
 // CPP: #include "Bytecode.g.h"
 // CPP: #include "Intrinsic.g.h"
+// H: #include "IntrinsicSet.g.h"
 // CPP: #include "CoreIntrinsics.g.h"
 // CPP: #include "IOHelper.g.h"
 // CPP: #include "Disassembler.g.h"
@@ -147,8 +148,13 @@ public class VM {
 	// stack from growing without bound (or overflowing Int32 when doubling).
 	private const Int32 MaxStackSlots = 64 * 1024 * 1024;
 
-	private Dictionary<Value, Value> _intrinsics; // intrinsic name -> FuncRef Value
+	private IntrinsicSet _intrinsicSet = null;    // what intrinsics this VM has
+	private Boolean _intrinsicSetChosen = false;  // false: IntrinsicSet.Default, as of Reset
+	private Dictionary<Value, Value> _intrinsics; // _intrinsicSet's name -> FuncRef table
 	private Value _intrinsicsMap;  // the `intrinsics` map for this VM, built lazily
+
+	// GC mark-callback slot, for unregistering.
+	private Int32 _markSlot = -1;
 
 	// Execution state (persistent across RunSteps calls)
 	public Int32 PC { get; private set; }
@@ -282,26 +288,36 @@ public class VM {
 	}
 
 	// The `intrinsics` map: name -> funcref for every intrinsic this VM has,
-	// in registration order, frozen.  Built from this VM's own intrinsics table
-	// rather than the process-wide registry, so it lists exactly what this VM's
-	// code can reach by name.
+	// in the order of its IntrinsicSet, frozen.  It lists exactly what this
+	// VM's code can reach by name.
 	public Value IntrinsicsMap() {
 		if (_intrinsicsMap.IsNull()) {
-			Int32 count = Intrinsic.Count();
-			Value map = Value.make_map(count);
-			if (_intrinsics != null) {
-				for (Int32 i = 0; i < count; i++) {
-					Intrinsic intr = Intrinsic.GetByIndex(i);
-					if (intr == null || intr.Name == null || intr.Name.Length == 0) continue;
-					Value name = Value.make_string(intr.Name);
-					Value func;
-					if (_intrinsics.TryGetValue(name, out func)) map.MapSet(name, func);
-				}
-			}
-			map.Freeze();
-			_intrinsicsMap = map;
+			if (_intrinsicSet == null) SetIntrinsicSet(IntrinsicSet.Default());
+			_intrinsicsMap = _intrinsicSet.MakeMap();
 		}
 		return _intrinsicsMap;
+	}
+
+	// Give this VM the intrinsics it should have (see IntrinsicSet).  This
+	// freezes the set.  Pass null to go back to the default: every registered
+	// intrinsic, as of each Reset.  Takes effect at once, though normally a
+	// host calls it before Reset.
+	public void SetIntrinsics(IntrinsicSet set) {
+		_intrinsicSetChosen = (set != null);
+		if (set == null) set = IntrinsicSet.Default();
+		set.Freeze();
+		SetIntrinsicSet(set);
+	}
+
+	// The intrinsics this VM has (null until its first Reset, if not set).
+	public IntrinsicSet GetIntrinsics() {
+		return _intrinsicSet;
+	}
+
+	private void SetIntrinsicSet(IntrinsicSet set) {
+		_intrinsicSet = set;
+		_intrinsics = set.Table();
+		_intrinsicsMap = Value.Null;
 	}
 
 	// Pending self/super for method calls, set by METHFIND/SETSELF,
@@ -524,7 +540,9 @@ public class VM {
 
 	// stackSlots and callSlots are the *initial* sizes of the register stack and
 	// call stack; both grow as needed (the call stack up to the max call depth).
-	public VM(Int32 stackSlots=10240, Int32 callSlots=256) {
+	// The defaults are small, so a VM costs little memory until it needs more
+	// (a VM parked waiting on I/O, say); growing is cheap, and rare.
+	public VM(Int32 stackSlots=256, Int32 callSlots=16) {
 		InitVM(stackSlots, callSlots);
 	}
 
@@ -552,7 +570,7 @@ public class VM {
 		}
 		
 		// Register as a source of roots for the GC system.
-		GCManager.RegisterMarkCallback(MarkRoots, this); // CPP: GCManager::RegisterMarkCallback(VMStorage::MarkRoots, this);
+		_markSlot = GCManager.RegisterMarkCallback(MarkRoots, this); // CPP: _markSlot = GCManager::RegisterMarkCallback(VMStorage::MarkRoots, this);
 
 		/*** BEGIN CPP_ONLY ***
 		// Ensure that runtime errors are routed through the active VM
@@ -592,7 +610,8 @@ public class VM {
 	}
 
 	private void CleanupVM() {
-		GCManager.UnregisterMarkCallback(MarkRoots, this); // CPP: GCManager::UnregisterMarkCallback(VMStorage::MarkRoots, this);
+		GCManager.UnregisterMarkCallbackSlot(_markSlot);
+		_markSlot = -1;
 	}
 
 	// H: public: ~VMStorage() { CleanupVM(); }
@@ -1160,12 +1179,9 @@ public class VM {
 			if (allFunctions[i].Name == "@main") mainFunc = allFunctions[i];
 		}
 
-		// Intrinsics are built once and shared; build the name->funcref table if
-		// this VM doesn't have one yet.
-		if (_intrinsics == null) {
-			_intrinsics = new Dictionary<Value, Value>();
-			Intrinsic.RegisterAll(_intrinsics);
-		}
+		// Intrinsics: the host's set, or else the default (shared, and rebuilt
+		// only when intrinsics are registered).
+		if (!_intrinsicSetChosen) SetIntrinsicSet(IntrinsicSet.Default());
 
 		// Basic validation
 		if (mainFunc == null) {

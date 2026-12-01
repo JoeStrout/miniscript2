@@ -60,6 +60,7 @@ Boolean GCManager::_collectRequested = Boolean(false);
 List<Value> GCManager::_roots = nullptr;
 List<MarkCallback> GCManager::_markCallbackFns = nullptr;
 List<object> GCManager::_markCallbackData = nullptr;
+List<Int32> GCManager::_freeMarkSlots = nullptr; // unregistered slots, for reuse
 void GCManager::Init() {
 	if (!IsNull(_roots)) return;	// already initialized
 	BigStrings      =  GCStringSet::New();
@@ -73,6 +74,7 @@ void GCManager::Init() {
 	_roots          =  List<Value>::New();
 	_markCallbackFns  =  List<MarkCallback>::New();
 	_markCallbackData =  List<object>::New();
+	_freeMarkSlots    =  List<Int32>::New();
 
 	// Install the unassigned-location sentinel.  The Value itself belongs to
 	// the value layer (Value.Unassigned, see cs/Value.cs) so that
@@ -210,15 +212,29 @@ void GCManager::RemoveRoot(Value v) {
 void GCManager::ClearRoots() {
 	_roots.Clear();
 }
-void GCManager::RegisterMarkCallback(MarkCallback fn,object userData) {
+Int32 GCManager::RegisterMarkCallback(MarkCallback fn,object userData) {
+	Int32 n = _freeMarkSlots.Count();
+	if (n > 0) {
+		Int32 slot = _freeMarkSlots[n - 1];
+		_freeMarkSlots.RemoveAt(n - 1);
+		_markCallbackFns[slot] = fn;
+		_markCallbackData[slot] = userData;
+		return slot;
+	}
 	_markCallbackFns.Add(fn);
 	_markCallbackData.Add(userData);
+	return _markCallbackFns.Count() - 1;
+}
+void GCManager::UnregisterMarkCallbackSlot(Int32 slot) {
+	if (slot < 0 || slot >= _markCallbackFns.Count() || _markCallbackFns[slot] == nullptr) return;
+	_markCallbackFns[slot] = nullptr;
+	_markCallbackData[slot] = nullptr;
+	_freeMarkSlots.Add(slot);
 }
 void GCManager::UnregisterMarkCallback(MarkCallback fn,object userData) {
 	for (Int32 i = 0; i < _markCallbackFns.Count(); i++) {
 		if (_markCallbackFns[i] == fn && _markCallbackData[i] == userData) {
-			_markCallbackFns.RemoveAt(i);
-			_markCallbackData.RemoveAt(i);
+			UnregisterMarkCallbackSlot(i);
 			return;
 		}
 	}
@@ -317,7 +333,7 @@ void GCManager::CollectGarbageInternal(Boolean includeInterned) {
 	// globals map, which the Interpreter roots.  Marking order does not
 	// otherwise matter.
 	for (Int32 i = 0; i < _markCallbackFns.Count(); i++) {
-		_markCallbackFns[i](_markCallbackData[i]);
+		if (_markCallbackFns[i] != nullptr) _markCallbackFns[i](_markCallbackData[i]);
 	}
 
 	// 2b. Mark from explicit roots.

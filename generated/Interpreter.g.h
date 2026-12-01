@@ -35,6 +35,7 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	public: String SourceFile = "";
 	public: Int32 MaxCallDepth = 100000;
 	public: Int64 MemoryLimit = 0;
+	public: IntrinsicSet Intrinsics = nullptr;
 	protected: String source;
 	protected: Parser parser;
 	protected: List<FuncDef> compiledFunctions;
@@ -100,6 +101,11 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// limit.  Applied to each VM this interpreter creates; to change the limit
 	// of an already-running program, set vm.MemoryLimit as well.  See
 	// VM.MemoryLimit.
+
+	// Intrinsics: the intrinsics the program has -- what its code can reach
+	// by name (see IntrinsicSet); null for every registered intrinsic.  Applied
+	// to each VM this interpreter creates (freezing the set); to change an
+	// already-running program's, call vm.SetIntrinsics as well.
 
 	// The program being run, when we have one (not in REPL mode, nor after
 	// Reset(List<FuncDef>)), which keeps compiledFunctions' constants alive for
@@ -214,6 +220,9 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// namespace -- which already holds anything a host seeded, or (via
 	// ResetPreservingGlobals) the outgoing program's globals.
 	private: void StartVM();
+
+	// Apply this interpreter's settings to its VM.
+	private: void ConfigureVM();
 
 	// 
 	// Compile our source code, if we haven't already done so, so that we are
@@ -413,6 +422,8 @@ struct Interpreter {
 	public: void set_MaxCallDepth(Int32 _v) const;
 	public: Int64 MemoryLimit() const;
 	public: void set_MemoryLimit(Int64 _v) const;
+	public: IntrinsicSet& Intrinsics() const;
+	public: void set_Intrinsics(IntrinsicSet _v) const;
 	protected: String& source() const;
 	protected: void set_source(String _v) const;
 	protected: Parser& parser() const;
@@ -489,6 +500,11 @@ struct Interpreter {
 	// limit.  Applied to each VM this interpreter creates; to change the limit
 	// of an already-running program, set vm.MemoryLimit as well.  See
 	// VM.MemoryLimit.
+
+	// Intrinsics: the intrinsics the program has -- what its code can reach
+	// by name (see IntrinsicSet); null for every registered intrinsic.  Applied
+	// to each VM this interpreter creates (freezing the set); to change an
+	// already-running program's, call vm.SetIntrinsics as well.
 
 	// The program being run, when we have one (not in REPL mode, nor after
 	// Reset(List<FuncDef>)), which keeps compiledFunctions' constants alive for
@@ -607,6 +623,9 @@ struct Interpreter {
 	// namespace -- which already holds anything a host seeded, or (via
 	// ResetPreservingGlobals) the outgoing program's globals.
 	private: inline void StartVM() const;
+
+	// Apply this interpreter's settings to its VM.
+	private: inline void ConfigureVM() const;
 
 	// 
 	// Compile our source code, if we haven't already done so, so that we are
@@ -796,6 +815,8 @@ inline Int32 Interpreter::MaxCallDepth() const { return get()->MaxCallDepth; }
 inline void Interpreter::set_MaxCallDepth(Int32 _v) const { get()->MaxCallDepth = _v; }
 inline Int64 Interpreter::MemoryLimit() const { return get()->MemoryLimit; }
 inline void Interpreter::set_MemoryLimit(Int64 _v) const { get()->MemoryLimit = _v; }
+inline IntrinsicSet& Interpreter::Intrinsics() const { return get()->Intrinsics; }
+inline void Interpreter::set_Intrinsics(IntrinsicSet _v) const { get()->Intrinsics = _v; }
 inline String& Interpreter::source() const { return get()->source; }
 inline void Interpreter::set_source(String _v) const { get()->source = _v; }
 inline Parser& Interpreter::parser() const { return get()->parser; }
@@ -827,6 +848,7 @@ inline void Interpreter::Reset(List<FuncDef> functions) const { return get()->Re
 inline void Interpreter::Reset(CompiledProgram program) const { return get()->Reset(program); }
 inline void Interpreter::DropProgram() const { return get()->DropProgram(); }
 inline void Interpreter::StartVM() const { return get()->StartVM(); }
+inline void Interpreter::ConfigureVM() const { return get()->ConfigureVM(); }
 inline void Interpreter::Compile() const { return get()->Compile(); }
 inline Value Interpreter::RunFunction(Value funcRef,List<Value> args) const { return get()->RunFunction(funcRef, args); }
 inline void Interpreter::Restart() const { return get()->Restart(); }

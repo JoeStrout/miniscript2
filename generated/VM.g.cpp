@@ -106,21 +106,24 @@ Value VMStorage::ErrorType() {
 }
 Value VMStorage::IntrinsicsMap() {
 	if (_intrinsicsMap.IsNull()) {
-		Int32 count = Intrinsic::Count();
-		Value map = Value::make_map(count);
-		if (!IsNull(_intrinsics)) {
-			for (Int32 i = 0; i < count; i++) {
-				Intrinsic intr = Intrinsic::GetByIndex(i);
-				if (IsNull(intr) || IsNull(intr.Name()) || intr.Name().Length() == 0) continue;
-				Value name = Value::make_string(intr.Name());
-				Value func;
-				if (_intrinsics.TryGetValue(name, &func)) map.MapSet(name, func);
-			}
-		}
-		map.Freeze();
-		_intrinsicsMap = map;
+		if (IsNull(_intrinsicSet)) SetIntrinsicSet(IntrinsicSet::Default());
+		_intrinsicsMap = _intrinsicSet.MakeMap();
 	}
 	return _intrinsicsMap;
+}
+void VMStorage::SetIntrinsics(IntrinsicSet set) {
+	_intrinsicSetChosen = (!IsNull(set));
+	if (IsNull(set)) set = IntrinsicSet::Default();
+	set.Freeze();
+	SetIntrinsicSet(set);
+}
+IntrinsicSet VMStorage::GetIntrinsics() {
+	return _intrinsicSet;
+}
+void VMStorage::SetIntrinsicSet(IntrinsicSet set) {
+	_intrinsicSet = set;
+	_intrinsics = set.Table();
+	_intrinsicsMap = Value::Null;
 }
 void VMStorage::RequestYield() {
 	yielding = Boolean(true);
@@ -250,7 +253,7 @@ void VMStorage::InitVM(Int32 stackSlots,Int32 callSlots) {
 	}
 	
 	// Register as a source of roots for the GC system.
-	GCManager::RegisterMarkCallback(VMStorage::MarkRoots, this);
+	_markSlot = GCManager::RegisterMarkCallback(VMStorage::MarkRoots, this);
 
 	// Ensure that runtime errors are routed through the active VM
 	vm_error_set_callback([](const char* msg) {
@@ -287,7 +290,8 @@ void VMStorage::InitVM(Int32 stackSlots,Int32 callSlots) {
 	});
 }
 void VMStorage::CleanupVM() {
-	GCManager::UnregisterMarkCallback(VMStorage::MarkRoots, this);
+	GCManager::UnregisterMarkCallbackSlot(_markSlot);
+	_markSlot = -1;
 }
 void VMStorage::MarkRoots(object user_data) {
 	VM vm(static_cast<VMStorage*>(user_data)->shared_from_this());
@@ -748,12 +752,9 @@ void VMStorage::Reset(List<FuncDef> allFunctions,Globals globals) {
 		if (allFunctions[i].Name() == "@main") mainFunc = allFunctions[i];
 	}
 
-	// Intrinsics are built once and shared; build the name->funcref table if
-	// this VM doesn't have one yet.
-	if (IsNull(_intrinsics)) {
-		_intrinsics =  Dictionary<Value, Value>::New();
-		Intrinsic::RegisterAll(_intrinsics);
-	}
+	// Intrinsics: the host's set, or else the default (shared, and rebuilt
+	// only when intrinsics are registered).
+	if (!_intrinsicSetChosen) SetIntrinsicSet(IntrinsicSet::Default());
 
 	// Basic validation
 	if (IsNull(mainFunc)) {

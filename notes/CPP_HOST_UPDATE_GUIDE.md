@@ -201,6 +201,50 @@ assembled code), but roots nothing.  For a module to push with
 returns a `CompiledProgram` whose `MainFunction()` is the module's `@main`.
 (`CompileToFunc` returns that `FuncDef` bare, rooting nothing.)
 
+### Which intrinsics a VM has: `IntrinsicSet`
+
+By default every VM has every registered intrinsic (the core ones, plus any
+from `ShellIntrinsics` or your own `Intrinsic::Create`).  To give some scripts
+fewer -- a config file evaluated as data, untrusted mods, a sandbox -- make an
+`IntrinsicSet` and give it to the interpreter before `Reset`:
+```cpp
+// Once, after all your intrinsics are registered:
+IntrinsicSet sandbox = IntrinsicSet::Core();     // or IntrinsicSet::All()
+sandbox.Remove("wait");
+sandbox.Add(myLookup);                           // see CreateUnregistered below
+
+// Per run:
+interp.set_Intrinsics(sandbox);                  // nullptr: every intrinsic
+interp.Reset(program);
+```
+An intrinsic a VM doesn't have can't be reached by name: its code gets the
+usual "Undefined Identifier" error, and the `intrinsics` map doesn't list it.
+So an intrinsic no longer needs to check whether it's allowed in this kind of
+run.  (Methods on the built-in types, like `"abc".upper`, come from the type
+maps, not the set.)
+
+- `IntrinsicSet::All()`, `Core()`, or an empty `IntrinsicSet::New()`, then
+  `Add(name)`, `Add(intrinsic)` (replacing one of the same name) and
+  `Remove(name)`.
+- `Intrinsic::CreateUnregistered(name)` makes an intrinsic that no VM has
+  unless you add it to a set: for one only some VMs should have, or a
+  different version of a registered one.  Like every intrinsic it lives for
+  the rest of the process, so make it once.
+- A VM doesn't copy its set, so share one set among any number of VMs.  Giving
+  a set to a VM freezes it; after that `Add` and `Remove` return false.  `Copy()`
+  makes an unfrozen copy.
+- `vm.SetIntrinsics(set)` does the same for a VM you manage directly.
+
+### VM size
+
+A new VM starts with small stacks (256 registers and 16 call frames, a few KB
+in all) that grow as needed, up to `MaxCallDepth` frames.  So VMs are cheap to
+create, and many can wait at once (on I/O, say) without much memory.  Its GC
+mark callback also unregisters in constant time when it's destroyed.  If you
+know a VM will recurse deeply, `VM::New(stackSlots, callSlots)` sets the
+starting sizes.  To reuse a VM for another program, `vm.Reset(functions,
+Globals::Create())` keeps its stacks.
+
 ### Host metadata
 
 Set your host identity before the first use of the `version` intrinsic, as in

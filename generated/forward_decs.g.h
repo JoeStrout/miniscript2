@@ -22,6 +22,8 @@ struct AssemblyEmitter;
 class AssemblyEmitterStorage;
 struct Assembler;
 class AssemblerStorage;
+struct IntrinsicSet;
+class IntrinsicSetStorage;
 struct Parselet;
 class ParseletStorage;
 struct PrefixParselet;

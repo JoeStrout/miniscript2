@@ -74,6 +74,12 @@ class UnitTests {
 	// happens to be running it.  A compile error comes back as a null program.
 	public: static Boolean TestCompiledProgram();
 
+	// ── Per-VM intrinsic sets ─────────────────────────────────────────────────
+
+	// A VM has exactly the intrinsics of its IntrinsicSet: no others can be
+	// reached by name, and its `intrinsics` map lists just those.
+	public: static Boolean TestIntrinsicSet();
+
 	// ── Per-program type maps ────────────────────────────────────────────────────
 
 	// Methods a script adds to `list` or `string` belong to that program: another

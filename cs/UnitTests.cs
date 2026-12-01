@@ -1130,11 +1130,89 @@ public static class UnitTests {
 			Interpreter interp2 = new Interpreter();
 			interp2.Reset(empty);
 			interp2.RunUntilDone(10, false);
-			ok = ok && Assert(interp2.Done(), "an empty compiled should finish");
+			ok = ok && Assert(interp2.Done(), "an empty program should finish");
 			empty.Release();
 		}
 
 		if (!ok) IOHelper.Print("TestCompiledProgram FAILED");
+		return ok;
+	}
+
+	// ── Per-VM intrinsic sets ─────────────────────────────────────────────────
+
+	// A VM has exactly the intrinsics of its IntrinsicSet: no others can be
+	// reached by name, and its `intrinsics` map lists just those.
+	public static Boolean TestIntrinsicSet() {
+		Boolean ok = true;
+		List<String> output = new List<String>();
+		// CPP: gTestOutput = output;
+
+		// A registered (host) intrinsic, and an unregistered one that only VMs
+		// given a set with it will have.
+		Intrinsic host = Intrinsic.Create("__testSetHost");
+		host.Code = (Context ctx, IntrinsicResult partialResult) => {
+			return IntrinsicResult.Null;
+		};
+		Intrinsic emit = Intrinsic.CreateUnregistered("_emit");
+		emit.AddParam("x");
+		emit.AffectsState = true;
+		emit.Code = (Context ctx, IntrinsicResult partialResult) => {
+			output.Add(ctx.GetArg(0).ToString(null)); // CPP: gTestOutput.Add(ctx.GetArg(0).ToString(nullptr));
+			return IntrinsicResult.Null;
+		};
+
+		IntrinsicSet def = IntrinsicSet.Default();
+		ok = ok && Assert(def.IsFrozen(), "the default set should be frozen");
+		ok = ok && Assert(def.Contains("print") && def.Contains("__testSetHost"), "the default set should have every registered intrinsic");
+		ok = ok && Assert(!def.Contains("_emit"), "the default set should not have unregistered intrinsics");
+		ok = ok && Assert(!def.Add(emit), "a frozen set should refuse Add");
+		IntrinsicSet core = IntrinsicSet.Core();
+		ok = ok && Assert(core.Contains("print") && core.Contains("len"), "Core should have the core intrinsics");
+		ok = ok && Assert(!core.Contains("__testSetHost"), "Core should not have host intrinsics");
+
+		IntrinsicSet restricted = IntrinsicSet.Core();
+		ok = ok && Assert(restricted.Remove("print"), "Remove should remove");
+		ok = ok && Assert(!restricted.Remove("print"), "Remove of a missing name should return false");
+		ok = ok && Assert(restricted.Add(emit), "Add of an unregistered intrinsic should work");
+		ok = ok && Assert(!restricted.Add("noSuchIntrinsic"), "Add of an unknown name should return false");
+		String src = "_emit intrinsics.hasIndex(\"print\")\n_emit intrinsics.hasIndex(\"_emit\")\n_emit intrinsics.len\nf = function; return @print; end function\n_emit f";
+		String count = StringUtils.Format("{0}", restricted.Count());
+		// Two interpreters sharing the set.
+		for (Int32 round = 0; round < 2; round++) {
+			Interpreter interp = new Interpreter();
+			interp.errorOutput = (String s, bool eol) => { output.Add("ERR " + s); }; // CPP:
+			// CPP: interp.set_errorOutput([](String s, Boolean) { gTestOutput.Add(String("ERR ") + s); });
+			interp.Intrinsics = restricted;
+			interp.Reset(src);
+			interp.RunUntilDone(10, false);
+		}
+		ok = ok && Assert(output.Count == 8, StringUtils.Format("expected 8 lines of output, got {0}", output.Count));
+		for (Int32 round = 0; round < 2 && output.Count == 8; round++) {
+			ok = ok && Assert(output[round*4] == "0", "restricted VM: intrinsics should not list print");
+			ok = ok && Assert(output[round*4+1] == "1", "restricted VM: intrinsics should list _emit");
+			ok = ok && Assert(output[round*4+2] == count, "restricted VM: intrinsics should list just its set");
+			ok = ok && Assert(output[round*4+3].IndexOf("ERR ") == 0 && output[round*4+3].IndexOf("print") > 0,
+				StringUtils.Format("restricted VM: print should be undefined, got: {0}", output[round*4+3]));
+		}
+		ok = ok && Assert(restricted.IsFrozen(), "giving a set to a VM should freeze it");
+		ok = ok && Assert(!restricted.Add("print"), "a frozen set should refuse Add");
+		IntrinsicSet copy = restricted.Copy();
+		ok = ok && Assert(!copy.IsFrozen() && copy.Add("print") && copy.Count() == restricted.Count() + 1, "a copy should be unfrozen");
+
+		// A default VM doesn't have the unregistered intrinsic.
+		output.Clear();
+		Interpreter plain = new Interpreter();
+		plain.standardOutput = (String s, bool eol) => { output.Add(s); }; // CPP:
+		// CPP: plain.set_standardOutput([](String s, Boolean) { gTestOutput.Add(s); });
+		plain.errorOutput = (String s, bool eol) => { output.Add("ERR " + s); }; // CPP:
+		// CPP: plain.set_errorOutput([](String s, Boolean) { gTestOutput.Add(String("ERR ") + s); });
+		plain.Reset("print intrinsics.hasIndex(\"_emit\")\nprint intrinsics.hasIndex(\"__testSetHost\")\n_emit 1");
+		plain.RunUntilDone(10, false);
+		ok = ok && Assert(output.Count == 3 && output[0] == "0" && output[1] == "1"
+			&& output[2].IndexOf("ERR ") == 0 && output[2].IndexOf("_emit") > 0,
+			"a default VM should have registered intrinsics but not unregistered ones");
+
+		if (!ok) IOHelper.Print("TestIntrinsicSet FAILED");
 		return ok;
 	}
 
@@ -2729,6 +2807,7 @@ public static class UnitTests {
 			&& TestREPL()
 			&& TestResetPreservingGlobals()
 			&& TestCompiledProgram()
+			&& TestIntrinsicSet()
 			&& TestTypeMapIsolation()
 			&& TestPerProgram()
 		&& TestHostGlobals()

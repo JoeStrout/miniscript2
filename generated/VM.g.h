@@ -651,12 +651,6 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	// re-walking beats allocating somewhere to remember them.
 	private: static Boolean ChainHasSetter(Value map);
 
-	// True if `key` is the magic "__isa" key.  "__isa" is five UTF-8 bytes, so
-	// make_string always produces it as a tiny string, whose bits are canonical
-	// for its content -- hence the bitwise test catches every ordinary key, and
-	// the content compare is needed only for the (unexpected) heap-string form.
-	private: static Boolean IsIsaKey(Value key);
-
 	// True if setting `newIsa` as the __isa of `target` would make `target`
 	// reachable from itself along the __isa chain.  Such a chain has no valid
 	// meaning: inheritance lookups would never terminate on their own, and only
@@ -1384,12 +1378,6 @@ struct VM {
 	// re-walking beats allocating somewhere to remember them.
 	private: static Boolean ChainHasSetter(Value map) { return VMStorage::ChainHasSetter(map); }
 
-	// True if `key` is the magic "__isa" key.  "__isa" is five UTF-8 bytes, so
-	// make_string always produces it as a tiny string, whose bits are canonical
-	// for its content -- hence the bitwise test catches every ordinary key, and
-	// the content compare is needed only for the (unexpected) heap-string form.
-	private: static Boolean IsIsaKey(Value key) { return VMStorage::IsIsaKey(key); }
-
 	// True if setting `newIsa` as the __isa of `target` would make `target`
 	// reachable from itself along the __isa chain.  Such a chain has no valid
 	// meaning: inheritance lookups would never terminate on their own, and only
@@ -1645,11 +1633,6 @@ inline bool VM::GrowStack(Int32 neededSlots) { return get()->GrowStack(neededSlo
 inline bool VM::GrowCallStack() { return get()->GrowCallStack(); }
 inline void VM::NoteSetterDefined(Value map) { return get()->NoteSetterDefined(map); }
 inline void VM::NoteKeyRemoved(Value key) { return get()->NoteKeyRemoved(key); }
-inline Boolean VMStorage::IsIsaKey(Value key) {
-	if (key.RefEquals(Value::magicIsA)) return Boolean(true);
-	if (key.IsTinyString() || !key.IsString()) return Boolean(false);
-	return key == Value::magicIsA;
-}
 inline Boolean VMStorage::CanOrder(Value a,Value b) {
 	return (a.IsNumber() && b.IsNumber()) || (a.IsString() && b.IsString());
 }

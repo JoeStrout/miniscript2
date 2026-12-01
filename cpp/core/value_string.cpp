@@ -234,6 +234,13 @@ bool string_equals(Value a, Value b) {
     if (!a.IsString() || !b.IsString()) return false;
     if (a.RefEquals(b)) return true;  // identical bits → equal (interning makes this common)
     if (a.IsTinyString() && b.IsTinyString()) return false;
+    // One side is tiny and the other heap.  TempStorage would copy the tiny
+    // one into a malloc'd StringStorage, so compare byte lengths first; that
+    // settles nearly every such compare without allocating.  (Two heap strings
+    // need no such check: TempStorage borrows their storage, and ss_equals
+    // compares lengths first anyway.)
+    if ((a.IsTinyString() || b.IsTinyString())
+        && string_lengthB(a) != string_lengthB(b)) return false;
     TempStorage ta(a), tb(b);
     return ss_equals(ta, tb);
 }

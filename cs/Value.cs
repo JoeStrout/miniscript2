@@ -221,6 +221,18 @@ public readonly struct Value {
 		return false;
 	}
 
+	// Whether this is the magic "__isa" key.  Every write to a map asks this,
+	// so it must not allocate.  "__isa" is five UTF-8 bytes, so make_string
+	// always builds it as a tiny string, and tiny strings are canonical for
+	// their content -- the bitwise test settles every tiny key.  A heap string
+	// equal to "__isa" is not expected, but is checked for by content (which
+	// does not allocate: a heap string's content is stored as a C# string).
+	public Boolean IsIsaKey() {
+		if (RefEquals(magicIsA)) return true;
+		if (!IsHeapString()) return false;
+		return GetStringValue() == "__isa";
+	}
+
 	private static Value make_tiny_utf8(ReadOnlySpan<byte> utf8) {
 		int len = utf8.Length;
 		ulong u = TINY_STRING_TAG | (ulong)((uint)len & 0xFFU);

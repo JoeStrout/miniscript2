@@ -218,6 +218,7 @@ typedef struct Value {
     const char*   AsCString() const;
     Value         SetterKey() const;
     inline bool   IsSetterKey() const noexcept;
+    inline bool   IsIsaKey() const noexcept;
     // Like ToString().c_str() but SAFE: copies the bytes into the per-call
     // CStrArena and returns a pointer valid until the current native (intrinsic)
     // call returns.  Use this at C-API boundaries instead of the dangling
@@ -456,6 +457,21 @@ inline bool Value::IsSetterKey() const noexcept {
         return n > 1 && s[n - 1] == '=';
     }
     return false;
+}
+
+// Whether this is the magic "__isa" key.  Mirrors Value.IsIsaKey() in
+// cs/Value.cs.  Every write to a map asks this, so it must not allocate (as a
+// content compare via string_equals would).  "__isa" is five UTF-8 bytes, so
+// make_string always builds it as a tiny string, and tiny strings are canonical
+// for their content -- the bitwise test settles every tiny key.  A heap string
+// equal to "__isa" is not expected, but is checked for byte by byte; the first
+// mismatch (or the terminator) ends the compare.
+inline bool Value::IsIsaKey() const noexcept {
+    if (RefEquals(magicIsA)) return true;
+    if (!IsHeapString()) return false;
+    const char* s = AsCString();
+    return s[0] == '_' && s[1] == '_' && s[2] == 'i' && s[3] == 's'
+        && s[4] == 'a' && s[5] == '\0';
 }
 
 inline bool Value::IsGCObject() const noexcept {

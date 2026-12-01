@@ -2356,7 +2356,7 @@ public class VM {
 						// refused outright.  This is the only way a cycle can be
 						// made (`new` always allocates a fresh map), so guarding
 						// it here keeps every __isa chain in the system acyclic.
-						if (IsIsaKey(valB) && WouldFormIsaCycle(valA, valC)) {
+						if (valB.IsIsaKey() && WouldFormIsaCycle(valA, valC)) {
 							RaiseRuntimeError("Assignment to __isa would form a cycle in the __isa chain");
 							break;
 						}
@@ -2364,7 +2364,7 @@ public class VM {
 						// along, which can change the answer SETRFIND caches.
 						// (Storing a setter key can too; MapSet notes that one,
 						// so that a native store declares itself the same way.)
-						if (IsIsaKey(valB)) GCManager.NoteSetterChange();
+						if (valB.IsIsaKey()) GCManager.NoteSetterChange();
 						valA.MapSet(valB, valC);
 					} else {
 						RaiseRuntimeError("Can't set indexed value in {0}", valA);
@@ -3534,7 +3534,7 @@ public class VM {
 	// can change a setter lookup matter, so this is a no-op for everything else.
 	// Nothing clears the removed-from map's own -1: see GCMap._setterStatus.
 	public void NoteKeyRemoved(Value key) {
-		if (key.IsSetterKey() || IsIsaKey(key)) GCManager.NoteSetterChange();
+		if (key.IsSetterKey() || key.IsIsaKey()) GCManager.NoteSetterChange();
 	}
 
 	// True if `map` or anything along its __isa chain holds a property setter.
@@ -3572,17 +3572,6 @@ public class VM {
 			stampAt = next;
 		}
 		return false;
-	}
-
-	// True if `key` is the magic "__isa" key.  "__isa" is five UTF-8 bytes, so
-	// make_string always produces it as a tiny string, whose bits are canonical
-	// for its content -- hence the bitwise test catches every ordinary key, and
-	// the content compare is needed only for the (unexpected) heap-string form.
-	[MethodImpl(AggressiveInlining)]
-	private static Boolean IsIsaKey(Value key) {
-		if (key.RefEquals(Value.magicIsA)) return true;
-		if (key.IsTinyString() || !key.IsString()) return false;
-		return key == Value.magicIsA;
 	}
 
 	// True if setting `newIsa` as the __isa of `target` would make `target`

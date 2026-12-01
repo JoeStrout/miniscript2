@@ -1812,7 +1812,7 @@ Value VMStorage::RunInner(UInt32 maxCycles,double deadline) {
 					// refused outright.  This is the only way a cycle can be
 					// made (`new` always allocates a fresh map), so guarding
 					// it here keeps every __isa chain in the system acyclic.
-					if (IsIsaKey(valB) && WouldFormIsaCycle(valA, valC)) {
+					if (valB.IsIsaKey() && WouldFormIsaCycle(valA, valC)) {
 						RaiseRuntimeError("Assignment to __isa would form a cycle in the __isa chain");
 						VM_NEXT();
 					}
@@ -1820,7 +1820,7 @@ Value VMStorage::RunInner(UInt32 maxCycles,double deadline) {
 					// along, which can change the answer SETRFIND caches.
 					// (Storing a setter key can too; MapSet notes that one,
 					// so that a native store declares itself the same way.)
-					if (IsIsaKey(valB)) GCManager::NoteSetterChange();
+					if (valB.IsIsaKey()) GCManager::NoteSetterChange();
 					valA.MapSet(valB, valC);
 				} else {
 					RaiseRuntimeError("Can't set indexed value in {0}", valA);
@@ -2932,7 +2932,7 @@ void VMStorage::NoteSetterDefined(Value map) {
 	GCManager::NoteSetterChange();
 }
 void VMStorage::NoteKeyRemoved(Value key) {
-	if (key.IsSetterKey() || IsIsaKey(key)) GCManager::NoteSetterChange();
+	if (key.IsSetterKey() || key.IsIsaKey()) GCManager::NoteSetterChange();
 }
 Boolean VMStorage::ChainHasSetter(Value map) {
 	Int32 gen = GCManager::SetterGeneration;

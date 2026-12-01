@@ -62,6 +62,18 @@ class UnitTests {
 
 	public: static Boolean TestResetPreservingGlobals();
 
+	// ── Compiled programs (Interpreter.CompileProgram) ───────────────────────────
+
+	// Collect, then allocate enough to reuse whatever the collection freed, so
+	// that anything wrongly swept is overwritten rather than still readable.
+	private: static void CollectAndChurn();
+
+	// A program compiled once can be run in several interpreters, with full
+	// collections in between: its constants (a nested function, long strings)
+	// stay alive because the CompiledProgram roots them, not because a VM
+	// happens to be running it.  A compile error comes back as a null program.
+	public: static Boolean TestCompiledProgram();
+
 	// ── Per-program type maps ────────────────────────────────────────────────────
 
 	// Methods a script adds to `list` or `string` belong to that program: another

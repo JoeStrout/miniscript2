@@ -1054,6 +1054,90 @@ public static class UnitTests {
 		return ok;
 	}
 
+	// ── Compiled programs (Interpreter.CompileProgram) ───────────────────────────
+
+	// Collect, then allocate enough to reuse whatever the collection freed, so
+	// that anything wrongly swept is overwritten rather than still readable.
+	private static void CollectAndChurn() {
+		GCManager.FullCollectGarbage();
+		FuncDef dummy = new FuncDef();
+		for (Int32 i = 0; i < 2000; i++) {
+			Value junk = Value.make_string(StringUtils.Format("junk string number {0}, padded out to heap length.....", i));
+			Value junkFunc = Value.make_funcref(dummy, Value.Null);
+		}
+	}
+
+	// A program compiled once can be run in several interpreters, with full
+	// collections in between: its constants (a nested function, long strings)
+	// stay alive because the CompiledProgram roots them, not because a VM
+	// happens to be running it.  A compile error comes back as a null program.
+	public static Boolean TestCompiledProgram() {
+		Boolean ok = true;
+
+		Value err;
+		String src = "tail = \" and this is a string constant long enough to live on the heap\"\nf = function(x); return x + \" -- also a rather long string constant, in a nested function\"; end function\nprint f(\"one\") + tail";
+		CompiledProgram compiled = Interpreter.CompileProgram(src, "prog.ms", out err);
+		ok = ok && Assert(compiled != null && err.IsNull(), "CompileProgram should succeed");
+		if (!ok) {
+			IOHelper.Print("TestCompiledProgram FAILED");
+			return ok;
+		}
+		FuncDef mainFunc = compiled.MainFunction();
+		ok = ok && Assert(mainFunc.Name == "@main", "MainFunction() should be @main");
+		ok = ok && Assert(mainFunc.FileName == "prog.ms", "FileName should be recorded");
+		String expected = "one -- also a rather long string constant, in a nested function and this is a string constant long enough to live on the heap";
+
+		List<String> output = new List<String>();
+		// CPP: gTestOutput = output;
+		for (Int32 round = 0; round < 3; round++) {
+			CollectAndChurn();
+			Interpreter interp = new Interpreter();
+			interp.standardOutput = (String s, bool eol) => { output.Add(s); }; // CPP:
+			// CPP: interp.set_standardOutput([](String s, Boolean) { gTestOutput.Add(s); });
+			interp.errorOutput = (String s, bool eol) => { output.Add(s); }; // CPP:
+			// CPP: interp.set_errorOutput([](String s, Boolean) { gTestOutput.Add(s); });
+			interp.Reset(compiled);
+			interp.RunUntilDone(10, false);
+			// And once more in the same interpreter, after another collection.
+			CollectAndChurn();
+			interp.Restart();
+			interp.RunUntilDone(10, false);
+			interp.Reset();
+		}
+		ok = ok && Assert(output.Count == 6,
+			StringUtils.Format("expected 6 lines of output, got {0}", output.Count));
+		for (Int32 i = 0; i < output.Count; i++) {
+			ok = ok && Assert(output[i] == expected,
+				StringUtils.Format("run {0}: got '{1}'", i, output[i]));
+		}
+		compiled.Release();
+		compiled.Release();   // harmless the second time
+
+		// A compile error: null program, error set.
+		CompiledProgram bad = Interpreter.CompileProgram("x = (1 +", "bad.ms", out err);
+		ok = ok && Assert(bad == null, "a compile error should return null");
+		ok = ok && Assert(!err.IsNull(), "a compile error should set error");
+
+		// A module compiles the same way.
+		CompiledProgram module = Interpreter.CompileModule("x = 1", "mod.ms", out err);
+		ok = ok && Assert(module != null && err.IsNull(), "CompileModule should succeed");
+		if (module != null) module.Release();
+
+		// An empty program compiles, and runs to completion.
+		CompiledProgram empty = Interpreter.CompileProgram("", "", out err);
+		ok = ok && Assert(empty != null && err.IsNull(), "an empty program should compile");
+		if (empty != null) {
+			Interpreter interp2 = new Interpreter();
+			interp2.Reset(empty);
+			interp2.RunUntilDone(10, false);
+			ok = ok && Assert(interp2.Done(), "an empty compiled should finish");
+			empty.Release();
+		}
+
+		if (!ok) IOHelper.Print("TestCompiledProgram FAILED");
+		return ok;
+	}
+
 	// ── Per-program type maps ────────────────────────────────────────────────────
 
 	// Methods a script adds to `list` or `string` belong to that program: another
@@ -2644,6 +2728,7 @@ public static class UnitTests {
 			&& TestParserNeedMoreInput()
 			&& TestREPL()
 			&& TestResetPreservingGlobals()
+			&& TestCompiledProgram()
 			&& TestTypeMapIsolation()
 			&& TestPerProgram()
 		&& TestHostGlobals()

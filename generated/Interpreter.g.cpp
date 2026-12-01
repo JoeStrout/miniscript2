@@ -51,7 +51,7 @@ void InterpreterStorage::Reset(String _source) {
 	source = _source;
 	parser = nullptr;
 	vm = nullptr;
-	compiledFunctions = nullptr;
+	DropProgram();
 	Error = Value::Null;
 	// A new program gets a new namespace.  Releasing the old one drops the GC
 	// root its map holds; anything still referring to it (a function compiled
@@ -67,75 +67,65 @@ void InterpreterStorage::ResetPreservingGlobals(String _source) {
 	Compile();
 }
 void InterpreterStorage::Reset(List<FuncDef> functions) {
-	Interpreter _this(std::static_pointer_cast<InterpreterStorage>(shared_from_this()));
 	source = nullptr;
 	parser = nullptr;
+	DropProgram();
 	compiledFunctions = functions;
 	Error = Value::Null;
 
 	// A new program gets a new namespace, as in Reset(String).
 	ReleaseGlobals();
-
-	// Create and configure VM
-	vm =  VM::New();
-	vm.SetInterpreter(_this);
-	vm.SetMaxCallDepth(MaxCallDepth);
-	vm.set_MemoryLimit(MemoryLimit);
-	vm.Reset(functions, GetGlobals());
+	StartVM();
 }
-void InterpreterStorage::Compile() {
-	Interpreter _this(std::static_pointer_cast<InterpreterStorage>(shared_from_this()));
-	if (!IsNull(vm)) return;		// already compiled
-
+void InterpreterStorage::Reset(CompiledProgram program) {
+	source = nullptr;
+	parser = nullptr;
+	DropProgram();
+	_program = program;
+	_ownsProgram = Boolean(false);
+	compiledFunctions = program.Functions();
 	Error = Value::Null;
-
-	if (IsNull(parser)) parser =  Parser::New();
-	parser.Init(source, SourceFile);
-	List<ASTNode> statements = parser.ParseProgram();
-	parser.RequireComplete();   // no more input is coming; this is not a REPL
-
-	if (parser.HadError()) {
-		Error = parser.Error();
-		ReportError(Error);
-		return;
-	}
-
-	if (statements.Count() == 0) return;
-
-	// Simplify AST (constant folding, etc.)
-	for (Int32 i = 0; i < statements.Count(); i++) {
-		statements[i] = statements[i].Simplify();
-	}
-
-	// Compile to bytecode (offset past intrinsics so indices don't collide)
-	BytecodeEmitter emitter =  BytecodeEmitter::New();
-	CodeGenerator generator =  CodeGenerator::New(emitter);
-	generator.set_FileName(SourceFile);
-	generator.CompileProgram(statements, "@main");
-
-	if (!generator.Error().IsNull()) {
-		Error = generator.Error();
-		ReportError(Error);
-		return;
-	}
-
-	compiledFunctions = generator.GetFunctions();
-
-	// Create and configure VM, running in this interpreter's namespace --
-	// which already holds anything a host seeded, or (via
-	// ResetPreservingGlobals) the outgoing program's globals.
+	ReleaseGlobals();
+	StartVM();
+}
+void InterpreterStorage::DropProgram() {
+	if (!IsNull(_program) && _ownsProgram) _program.Release();
+	_program = nullptr;
+	_ownsProgram = Boolean(false);
+	compiledFunctions = nullptr;
+}
+void InterpreterStorage::StartVM() {
+	Interpreter _this(std::static_pointer_cast<InterpreterStorage>(shared_from_this()));
 	vm =  VM::New();
 	vm.SetInterpreter(_this);
 	vm.SetMaxCallDepth(MaxCallDepth);
 	vm.set_MemoryLimit(MemoryLimit);
 	vm.Reset(compiledFunctions, GetGlobals());
 }
-FuncDef InterpreterStorage::CompileToFunc(String source,String fileName,Value* error) {
+void InterpreterStorage::Compile() {
+	if (!IsNull(vm)) return;		// already compiled
+
+	Error = Value::Null;
+	Value err;
+	CompiledProgram program = CompileProgram(source, SourceFile, &err);
+	if (IsNull(program)) {
+		Error = err;
+		ReportError(Error);
+		return;
+	}
+	DropProgram();
+	_program = program;
+	_ownsProgram = Boolean(true);
+	compiledFunctions = program.Functions();
+	StartVM();
+}
+List<FuncDef> InterpreterStorage::CompileSource(String source,String fileName,Boolean asImport,Value* error) {
 	*error = Value::Null;
+	if (IsNull(source)) source = "";
 	Parser parser =  Parser::New();
 	parser.Init(source, fileName);
 	List<ASTNode> statements = parser.ParseProgram();
-	parser.RequireComplete();   // a module file ends where it ends
+	parser.RequireComplete();   // no more input is coming; this is not a REPL
 	if (parser.HadError()) {
 		*error = parser.Error();
 		return nullptr;
@@ -147,12 +137,33 @@ FuncDef InterpreterStorage::CompileToFunc(String source,String fileName,Value* e
 	BytecodeEmitter emitter =  BytecodeEmitter::New();
 	CodeGenerator generator =  CodeGenerator::New(emitter);
 	generator.set_FileName(fileName);
-	List<FuncDef> functions = generator.CompileImport(statements, fileName);
+	List<FuncDef> functions;
+	if (asImport) {
+		functions = generator.CompileImport(statements, fileName);
+	} else {
+		generator.CompileProgram(statements, "@main");
+		functions = generator.GetFunctions();
+	}
 	if (!generator.Error().IsNull()) {
 		*error = generator.Error();
 		return nullptr;
 	}
 	if (functions.Count() == 0) return nullptr;
+	return functions;
+}
+CompiledProgram InterpreterStorage::CompileProgram(String source,String fileName,Value* error) {
+	List<FuncDef> functions = CompileSource(source, fileName, Boolean(false), &*error);
+	if (IsNull(functions)) return nullptr;
+	return  CompiledProgram::New(functions);
+}
+CompiledProgram InterpreterStorage::CompileModule(String source,String fileName,Value* error) {
+	List<FuncDef> functions = CompileSource(source, fileName, Boolean(true), &*error);
+	if (IsNull(functions)) return nullptr;
+	return  CompiledProgram::New(functions);
+}
+FuncDef InterpreterStorage::CompileToFunc(String source,String fileName,Value* error) {
+	List<FuncDef> functions = CompileSource(source, fileName, Boolean(true), &*error);
+	if (IsNull(functions)) return nullptr;
 	return functions[0];   // the module's @main
 }
 Value InterpreterStorage::RunFunction(Value funcRef,List<Value> args) {

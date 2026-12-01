@@ -18,6 +18,7 @@
 #include "IOHelper.g.h"
 #include "Bytecode.g.h"
 #include "CodeGenerator.g.h"
+#include "CompiledProgram.g.h"
 
 namespace MiniScript {
 typedef void* object;
@@ -37,6 +38,8 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	protected: String source;
 	protected: Parser parser;
 	protected: List<FuncDef> compiledFunctions;
+	private: CompiledProgram _program;
+	private: Boolean _ownsProgram;
 	public: Value Error;
 	public: Value lastImplicitResult = Value::Null;
 	private: String _pendingSource; // accumulated REPL lines so far
@@ -97,6 +100,12 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// limit.  Applied to each VM this interpreter creates; to change the limit
 	// of an already-running program, set vm.MemoryLimit as well.  See
 	// VM.MemoryLimit.
+
+	// The program being run, when we have one (not in REPL mode, nor after
+	// Reset(List<FuncDef>)), which keeps compiledFunctions' constants alive for
+	// Restart.  _ownsProgram is true when we compiled it ourselves, so it's ours
+	// to release; a program the host handed us may be shared with other
+	// interpreters, so the host releases that one.
 
 	// 
 	// The most recent compiler or runtime error, as an error Value, or Value.Null
@@ -185,13 +194,51 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// Reset the interpreter with pre-compiled functions (e.g. from an assembler).
 	// The list must contain a FuncDef named "@main".
 	// 
+	// Unlike Reset(CompiledProgram), nothing here keeps the functions'
+	// constants alive between runs; see CompiledProgram.
+	// 
 	public: void Reset(List<FuncDef> functions);
+
+	// 
+	// Reset the interpreter to run a program from CompileProgram, with a fresh
+	// global namespace.  The same program may be run by any number of
+	// interpreters; this one keeps it alive while it holds it, but never
+	// releases it (that's up to whoever compiled it).
+	// 
+	public: void Reset(CompiledProgram program);
+
+	// Forget the current program, releasing it if it's ours.
+	private: void DropProgram();
+
+	// Create and configure a VM to run compiledFunctions in this interpreter's
+	// namespace -- which already holds anything a host seeded, or (via
+	// ResetPreservingGlobals) the outgoing program's globals.
+	private: void StartVM();
 
 	// 
 	// Compile our source code, if we haven't already done so, so that we are
 	// either ready to run, or generate compiler errors (reported via errorOutput).
 	// 
 	public: void Compile();
+
+	// The parse -> simplify -> code-generate pipeline, for a whole program
+	// (asImport false) or a module to import (asImport true).  Returns the
+	// functions, [0] being the entry point; or null on an error, which goes in
+	// `error` (Value.Null on success).
+	private: static List<FuncDef> CompileSource(String source, String fileName, Boolean asImport, Value* error);
+
+	// Compile a program, for running (now or later, once or many times) in
+	// any number of interpreters via Reset(CompiledProgram).  `fileName` is
+	// what stack traces and error messages call the source ("" if none).
+	// On a parse or compile error, returns null and sets `error` to the
+	// error Value (Value.Null on success).  See CompiledProgram for how long
+	// the result stays valid.
+	public: static CompiledProgram CompileProgram(String source, String fileName, Value* error);
+
+	// Compile a module for import, like CompileToFunc, but as a CompiledProgram
+	// that keeps it alive (see CompiledProgram), for a host that caches modules.
+	// Its MainFunction() is the module's @main, for VM.ManuallyPushCall.
+	public: static CompiledProgram CompileModule(String source, String fileName, Value* error);
 
 	// Compile a standalone chunk of source (e.g. an imported module) to a
 	// runnable FuncDef, without touching this interpreter's own VM.  This wraps
@@ -201,6 +248,7 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// functions are embedded in it, so it can be handed straight to
 	// VM.ManuallyPushCall.  On a parse or compile error, returns a null FuncDef
 	// and sets `error` to the error Value (Value.Null on success).
+	// Nothing roots the result: run it right away, or use CompileModule.
 	public: static FuncDef CompileToFunc(String source, String fileName, Value* error);
 
 	// Synchronously call a MiniScript function value with the given arguments,
@@ -371,6 +419,10 @@ struct Interpreter {
 	protected: void set_parser(Parser _v) const;
 	protected: List<FuncDef>& compiledFunctions() const;
 	protected: void set_compiledFunctions(List<FuncDef> _v) const;
+	private: CompiledProgram& _program() const;
+	private: void set__program(CompiledProgram _v) const;
+	private: Boolean _ownsProgram() const;
+	private: void set__ownsProgram(Boolean _v) const;
 	public: Value Error() const;
 	public: void set_Error(Value _v) const;
 	public: Value lastImplicitResult() const;
@@ -437,6 +489,12 @@ struct Interpreter {
 	// limit.  Applied to each VM this interpreter creates; to change the limit
 	// of an already-running program, set vm.MemoryLimit as well.  See
 	// VM.MemoryLimit.
+
+	// The program being run, when we have one (not in REPL mode, nor after
+	// Reset(List<FuncDef>)), which keeps compiledFunctions' constants alive for
+	// Restart.  _ownsProgram is true when we compiled it ourselves, so it's ours
+	// to release; a program the host handed us may be shared with other
+	// interpreters, so the host releases that one.
 
 	// 
 	// The most recent compiler or runtime error, as an error Value, or Value.Null
@@ -529,13 +587,51 @@ struct Interpreter {
 	// Reset the interpreter with pre-compiled functions (e.g. from an assembler).
 	// The list must contain a FuncDef named "@main".
 	// 
+	// Unlike Reset(CompiledProgram), nothing here keeps the functions'
+	// constants alive between runs; see CompiledProgram.
+	// 
 	public: inline void Reset(List<FuncDef> functions) const;
+
+	// 
+	// Reset the interpreter to run a program from CompileProgram, with a fresh
+	// global namespace.  The same program may be run by any number of
+	// interpreters; this one keeps it alive while it holds it, but never
+	// releases it (that's up to whoever compiled it).
+	// 
+	public: inline void Reset(CompiledProgram program) const;
+
+	// Forget the current program, releasing it if it's ours.
+	private: inline void DropProgram() const;
+
+	// Create and configure a VM to run compiledFunctions in this interpreter's
+	// namespace -- which already holds anything a host seeded, or (via
+	// ResetPreservingGlobals) the outgoing program's globals.
+	private: inline void StartVM() const;
 
 	// 
 	// Compile our source code, if we haven't already done so, so that we are
 	// either ready to run, or generate compiler errors (reported via errorOutput).
 	// 
 	public: inline void Compile() const;
+
+	// The parse -> simplify -> code-generate pipeline, for a whole program
+	// (asImport false) or a module to import (asImport true).  Returns the
+	// functions, [0] being the entry point; or null on an error, which goes in
+	// `error` (Value.Null on success).
+	private: static List<FuncDef> CompileSource(String source, String fileName, Boolean asImport, Value* error) { return InterpreterStorage::CompileSource(source, fileName, asImport, error); }
+
+	// Compile a program, for running (now or later, once or many times) in
+	// any number of interpreters via Reset(CompiledProgram).  `fileName` is
+	// what stack traces and error messages call the source ("" if none).
+	// On a parse or compile error, returns null and sets `error` to the
+	// error Value (Value.Null on success).  See CompiledProgram for how long
+	// the result stays valid.
+	public: static CompiledProgram CompileProgram(String source, String fileName, Value* error) { return InterpreterStorage::CompileProgram(source, fileName, error); }
+
+	// Compile a module for import, like CompileToFunc, but as a CompiledProgram
+	// that keeps it alive (see CompiledProgram), for a host that caches modules.
+	// Its MainFunction() is the module's @main, for VM.ManuallyPushCall.
+	public: static CompiledProgram CompileModule(String source, String fileName, Value* error) { return InterpreterStorage::CompileModule(source, fileName, error); }
 
 	// Compile a standalone chunk of source (e.g. an imported module) to a
 	// runnable FuncDef, without touching this interpreter's own VM.  This wraps
@@ -545,6 +641,7 @@ struct Interpreter {
 	// functions are embedded in it, so it can be handed straight to
 	// VM.ManuallyPushCall.  On a parse or compile error, returns a null FuncDef
 	// and sets `error` to the error Value (Value.Null on success).
+	// Nothing roots the result: run it right away, or use CompileModule.
 	public: static FuncDef CompileToFunc(String source, String fileName, Value* error) { return InterpreterStorage::CompileToFunc(source, fileName, error); }
 
 	// Synchronously call a MiniScript function value with the given arguments,
@@ -705,6 +802,10 @@ inline Parser& Interpreter::parser() const { return get()->parser; }
 inline void Interpreter::set_parser(Parser _v) const { get()->parser = _v; }
 inline List<FuncDef>& Interpreter::compiledFunctions() const { return get()->compiledFunctions; }
 inline void Interpreter::set_compiledFunctions(List<FuncDef> _v) const { get()->compiledFunctions = _v; }
+inline CompiledProgram& Interpreter::_program() const { return get()->_program; }
+inline void Interpreter::set__program(CompiledProgram _v) const { get()->_program = _v; }
+inline Boolean Interpreter::_ownsProgram() const { return get()->_ownsProgram; }
+inline void Interpreter::set__ownsProgram(Boolean _v) const { get()->_ownsProgram = _v; }
 inline Value Interpreter::Error() const { return get()->Error; }
 inline void Interpreter::set_Error(Value _v) const { get()->Error = _v; }
 inline Value Interpreter::lastImplicitResult() const { return get()->lastImplicitResult; }
@@ -723,6 +824,9 @@ inline void Interpreter::Stop() const { return get()->Stop(); }
 inline void Interpreter::Reset(String _source) const { return get()->Reset(_source); }
 inline void Interpreter::ResetPreservingGlobals(String _source) const { return get()->ResetPreservingGlobals(_source); }
 inline void Interpreter::Reset(List<FuncDef> functions) const { return get()->Reset(functions); }
+inline void Interpreter::Reset(CompiledProgram program) const { return get()->Reset(program); }
+inline void Interpreter::DropProgram() const { return get()->DropProgram(); }
+inline void Interpreter::StartVM() const { return get()->StartVM(); }
 inline void Interpreter::Compile() const { return get()->Compile(); }
 inline Value Interpreter::RunFunction(Value funcRef,List<Value> args) const { return get()->RunFunction(funcRef, args); }
 inline void Interpreter::Restart() const { return get()->Restart(); }

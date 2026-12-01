@@ -66,6 +66,8 @@ struct Intrinsic;
 class IntrinsicStorage;
 struct PerProgram;
 class PerProgramStorage;
+struct CompiledProgram;
+class CompiledProgramStorage;
 struct GCSetBase;
 class GCSetBaseStorage;
 struct GCStringSet;

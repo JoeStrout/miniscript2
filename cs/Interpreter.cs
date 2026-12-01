@@ -15,6 +15,7 @@ using System.Collections.Generic;
 // H: #include "IOHelper.g.h"
 // H: #include "Bytecode.g.h"
 // H: #include "CodeGenerator.g.h"
+// H: #include "CompiledProgram.g.h"
 // CPP: #include "StringUtils.g.h"
 // CPP: #include "GCManager.g.h"
 // CPP: #include "CS_value_util.h"
@@ -98,6 +99,14 @@ public class Interpreter {
 	protected String source;
 	protected Parser parser;
 	protected List<FuncDef> compiledFunctions;
+
+	// The program being run, when we have one (not in REPL mode, nor after
+	// Reset(List<FuncDef>)), which keeps compiledFunctions' constants alive for
+	// Restart.  _ownsProgram is true when we compiled it ourselves, so it's ours
+	// to release; a program the host handed us may be shared with other
+	// interpreters, so the host releases that one.
+	private CompiledProgram _program;
+	private Boolean _ownsProgram;
 
 	// 
 	// The most recent compiler or runtime error, as an error Value, or Value.Null
@@ -222,7 +231,7 @@ public class Interpreter {
 		source = _source;
 		parser = null;
 		vm = null;
-		compiledFunctions = null;
+		DropProgram();
 		Error = Value.Null;
 		// A new program gets a new namespace.  Releasing the old one drops the GC
 		// root its map holds; anything still referring to it (a function compiled
@@ -261,21 +270,56 @@ public class Interpreter {
 	// Reset the interpreter with pre-compiled functions (e.g. from an assembler).
 	// The list must contain a FuncDef named "@main".
 	// 
+	// Unlike Reset(CompiledProgram), nothing here keeps the functions'
+	// constants alive between runs; see CompiledProgram.
+	// 
 	public void Reset(List<FuncDef> functions) {
 		source = null;
 		parser = null;
+		DropProgram();
 		compiledFunctions = functions;
 		Error = Value.Null;
 
 		// A new program gets a new namespace, as in Reset(String).
 		ReleaseGlobals();
+		StartVM();
+	}
 
-		// Create and configure VM
+	// 
+	// Reset the interpreter to run a program from CompileProgram, with a fresh
+	// global namespace.  The same program may be run by any number of
+	// interpreters; this one keeps it alive while it holds it, but never
+	// releases it (that's up to whoever compiled it).
+	// 
+	public void Reset(CompiledProgram program) {
+		source = null;
+		parser = null;
+		DropProgram();
+		_program = program;
+		_ownsProgram = false;
+		compiledFunctions = program.Functions;
+		Error = Value.Null;
+		ReleaseGlobals();
+		StartVM();
+	}
+
+	// Forget the current program, releasing it if it's ours.
+	private void DropProgram() {
+		if (_program != null && _ownsProgram) _program.Release();
+		_program = null;
+		_ownsProgram = false;
+		compiledFunctions = null;
+	}
+
+	// Create and configure a VM to run compiledFunctions in this interpreter's
+	// namespace -- which already holds anything a host seeded, or (via
+	// ResetPreservingGlobals) the outgoing program's globals.
+	private void StartVM() {
 		vm = new VM();
 		vm.SetInterpreter(this);
 		vm.SetMaxCallDepth(MaxCallDepth);
 		vm.MemoryLimit = MemoryLimit;
-		vm.Reset(functions, GetGlobals());
+		vm.Reset(compiledFunctions, GetGlobals());
 	}
 
 	// 
@@ -286,47 +330,80 @@ public class Interpreter {
 		if (vm != null) return;		// already compiled
 
 		Error = Value.Null;
-
-		if (parser == null) parser = new Parser();
-		parser.Init(source, SourceFile);
-		List<ASTNode> statements = parser.ParseProgram();
-		parser.RequireComplete();   // no more input is coming; this is not a REPL
-
-		if (parser.HadError()) {
-			Error = parser.Error;
+		Value err;
+		CompiledProgram program = CompileProgram(source, SourceFile, out err);
+		if (program == null) {
+			Error = err;
 			ReportError(Error);
 			return;
 		}
+		DropProgram();
+		_program = program;
+		_ownsProgram = true;
+		compiledFunctions = program.Functions;
+		StartVM();
+	}
 
-		if (statements.Count == 0) return;
-
+	// The parse -> simplify -> code-generate pipeline, for a whole program
+	// (asImport false) or a module to import (asImport true).  Returns the
+	// functions, [0] being the entry point; or null on an error, which goes in
+	// `error` (Value.Null on success).
+	private static List<FuncDef> CompileSource(String source, String fileName, Boolean asImport, out Value error) {
+		error = Value.Null;
+		if (source == null) source = "";
+		Parser parser = new Parser();
+		parser.Init(source, fileName);
+		List<ASTNode> statements = parser.ParseProgram();
+		parser.RequireComplete();   // no more input is coming; this is not a REPL
+		if (parser.HadError()) {
+			error = parser.Error;
+			return null;
+		}
 		// Simplify AST (constant folding, etc.)
 		for (Int32 i = 0; i < statements.Count; i++) {
 			statements[i] = statements[i].Simplify();
 		}
-
-		// Compile to bytecode (offset past intrinsics so indices don't collide)
 		BytecodeEmitter emitter = new BytecodeEmitter();
 		CodeGenerator generator = new CodeGenerator(emitter);
-		generator.FileName = SourceFile;
-		generator.CompileProgram(statements, "@main");
-
-		if (!generator.Error.IsNull()) {
-			Error = generator.Error;
-			ReportError(Error);
-			return;
+		generator.FileName = fileName;
+		List<FuncDef> functions;
+		if (asImport) {
+			functions = generator.CompileImport(statements, fileName);
+		} else {
+			generator.CompileProgram(statements, "@main");
+			functions = generator.GetFunctions();
 		}
+		if (!generator.Error.IsNull()) {
+			error = generator.Error;
+			return null;
+		}
+		if (functions.Count == 0) return null;
+		return functions;
+	}
 
-		compiledFunctions = generator.GetFunctions();
+	//
+	// Compile a program, for running (now or later, once or many times) in
+	// any number of interpreters via Reset(CompiledProgram).  `fileName` is
+	// what stack traces and error messages call the source ("" if none).
+	// On a parse or compile error, returns null and sets `error` to the
+	// error Value (Value.Null on success).  See CompiledProgram for how long
+	// the result stays valid.
+	//
+	public static CompiledProgram CompileProgram(String source, String fileName, out Value error) {
+		List<FuncDef> functions = CompileSource(source, fileName, false, out error);
+		if (functions == null) return null;
+		return new CompiledProgram(functions);
+	}
 
-		// Create and configure VM, running in this interpreter's namespace --
-		// which already holds anything a host seeded, or (via
-		// ResetPreservingGlobals) the outgoing program's globals.
-		vm = new VM();
-		vm.SetInterpreter(this);
-		vm.SetMaxCallDepth(MaxCallDepth);
-		vm.MemoryLimit = MemoryLimit;
-		vm.Reset(compiledFunctions, GetGlobals());
+	//
+	// Compile a module for import, like CompileToFunc, but as a CompiledProgram
+	// that keeps it alive (see CompiledProgram), for a host that caches modules.
+	// Its MainFunction() is the module's @main, for VM.ManuallyPushCall.
+	//
+	public static CompiledProgram CompileModule(String source, String fileName, out Value error) {
+		List<FuncDef> functions = CompileSource(source, fileName, true, out error);
+		if (functions == null) return null;
+		return new CompiledProgram(functions);
 	}
 
 	//
@@ -339,29 +416,11 @@ public class Interpreter {
 	// VM.ManuallyPushCall.  On a parse or compile error, returns a null FuncDef
 	// and sets `error` to the error Value (Value.Null on success).
 	//
+	// Nothing roots the result: run it right away, or use CompileModule.
+	//
 	public static FuncDef CompileToFunc(String source, String fileName, out Value error) {
-		error = Value.Null;
-		Parser parser = new Parser();
-		parser.Init(source, fileName);
-		List<ASTNode> statements = parser.ParseProgram();
-		parser.RequireComplete();   // a module file ends where it ends
-		if (parser.HadError()) {
-			error = parser.Error;
-			return null;
-		}
-		// Simplify AST (constant folding, etc.)
-		for (Int32 i = 0; i < statements.Count; i++) {
-			statements[i] = statements[i].Simplify();
-		}
-		BytecodeEmitter emitter = new BytecodeEmitter();
-		CodeGenerator generator = new CodeGenerator(emitter);
-		generator.FileName = fileName;
-		List<FuncDef> functions = generator.CompileImport(statements, fileName);
-		if (!generator.Error.IsNull()) {
-			error = generator.Error;
-			return null;
-		}
-		if (functions.Count == 0) return null;
+		List<FuncDef> functions = CompileSource(source, fileName, true, out error);
+		if (functions == null) return null;
 		return functions[0];   // the module's @main
 	}
 

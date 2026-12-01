@@ -172,6 +172,35 @@ If your intrinsic makes the VM yield, call `vm.RequestYield()` rather than
 setting `yielding` directly, so the yield can't be mistaken for one of those
 internal safe-point stops.
 
+### Compiling once, running many times: `CompileProgram`
+
+To run the same script many times, in many interpreters, or across resets,
+compile it once with `Interpreter::CompileProgram` and hand the result to each
+interpreter's `Reset`:
+```cpp
+Value error;
+CompiledProgram program = Interpreter::CompileProgram(source, "page.ms", &error);
+if (IsNull(program)) { /* report `error` (a parse or compile error) */ }
+...
+Interpreter interp = Interpreter::New();
+interp.Reset(program);          // a fresh namespace; seed globals after this
+interp.RunUntilDone(0.1, true);
+```
+The program's constants (nested function templates, long strings, and so on)
+are GC values that nothing else keeps alive while no VM is running it, so a
+`CompiledProgram` roots them for as long as it lives: until the last copy of
+the `CompiledProgram` (a `shared_ptr` wrapper) goes away, or you call
+`Release()`.  An interpreter running it holds a copy, so it can't vanish
+mid-run.  Destroy it on the thread that owns the GC.  `Functions()` is the
+list of its functions (`[0]` is `@main`), and `MainFunction()` is `@main`.
+
+This replaces copying the parse → simplify → code-generate pipeline into the
+host and rooting `@main` yourself.  `Reset(List<FuncDef>)` still exists (for
+assembled code), but roots nothing.  For a module to push with
+`ManuallyPushCall` (an `import`), `Interpreter::CompileModule` does the same: it
+returns a `CompiledProgram` whose `MainFunction()` is the module's `@main`.
+(`CompileToFunc` returns that `FuncDef` bare, rooting nothing.)
+
 ### Host metadata
 
 Set your host identity before the first use of the `version` intrinsic, as in

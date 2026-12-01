@@ -1015,6 +1015,78 @@ Boolean UnitTests::TestResetPreservingGlobals() {
 	if (!ok) IOHelper::Print("TestResetPreservingGlobals FAILED");
 	return ok;
 }
+void UnitTests::CollectAndChurn() {
+	GCManager::FullCollectGarbage();
+	FuncDef dummy =  FuncDef::New();
+	for (Int32 i = 0; i < 2000; i++) {
+		Value junk = Value::make_string(StringUtils::Format("junk string number {0}, padded out to heap length.....", i));
+		Value junkFunc = Value::make_funcref(dummy, Value::Null);
+	}
+}
+Boolean UnitTests::TestCompiledProgram() {
+	Boolean ok = Boolean(true);
+
+	Value err;
+	String src = "tail = \" and this is a string constant long enough to live on the heap\"\nf = function(x); return x + \" -- also a rather long string constant, in a nested function\"; end function\nprint f(\"one\") + tail";
+	CompiledProgram compiled = Interpreter::CompileProgram(src, "prog.ms", &err);
+	ok = ok && Assert(!IsNull(compiled) && err.IsNull(), "CompileProgram should succeed");
+	if (!ok) {
+		IOHelper::Print("TestCompiledProgram FAILED");
+		return ok;
+	}
+	FuncDef mainFunc = compiled.MainFunction();
+	ok = ok && Assert(mainFunc.Name() == "@main", "MainFunction() should be @main");
+	ok = ok && Assert(mainFunc.FileName() == "prog.ms", "FileName should be recorded");
+	String expected = "one -- also a rather long string constant, in a nested function and this is a string constant long enough to live on the heap";
+
+	List<String> output =  List<String>::New();
+	gTestOutput = output;
+	for (Int32 round = 0; round < 3; round++) {
+		CollectAndChurn();
+		Interpreter interp =  Interpreter::New();
+		interp.set_standardOutput([](String s, Boolean) { gTestOutput.Add(s); });
+		interp.set_errorOutput([](String s, Boolean) { gTestOutput.Add(s); });
+		interp.Reset(compiled);
+		interp.RunUntilDone(10, Boolean(false));
+		// And once more in the same interpreter, after another collection.
+		CollectAndChurn();
+		interp.Restart();
+		interp.RunUntilDone(10, Boolean(false));
+		interp.Reset();
+	}
+	ok = ok && Assert(output.Count() == 6,
+		StringUtils::Format("expected 6 lines of output, got {0}", output.Count()));
+	for (Int32 i = 0; i < output.Count(); i++) {
+		ok = ok && Assert(output[i] == expected,
+			StringUtils::Format("run {0}: got '{1}'", i, output[i]));
+	}
+	compiled.Release();
+	compiled.Release();   // harmless the second time
+
+	// A compile error: null program, error set.
+	CompiledProgram bad = Interpreter::CompileProgram("x = (1 +", "bad.ms", &err);
+	ok = ok && Assert(IsNull(bad), "a compile error should return null");
+	ok = ok && Assert(!err.IsNull(), "a compile error should set error");
+
+	// A module compiles the same way.
+	CompiledProgram module = Interpreter::CompileModule("x = 1", "mod.ms", &err);
+	ok = ok && Assert(!IsNull(module) && err.IsNull(), "CompileModule should succeed");
+	if (!IsNull(module)) module.Release();
+
+	// An empty program compiles, and runs to completion.
+	CompiledProgram empty = Interpreter::CompileProgram("", "", &err);
+	ok = ok && Assert(!IsNull(empty) && err.IsNull(), "an empty program should compile");
+	if (!IsNull(empty)) {
+		Interpreter interp2 =  Interpreter::New();
+		interp2.Reset(empty);
+		interp2.RunUntilDone(10, Boolean(false));
+		ok = ok && Assert(interp2.Done(), "an empty compiled should finish");
+		empty.Release();
+	}
+
+	if (!ok) IOHelper::Print("TestCompiledProgram FAILED");
+	return ok;
+}
 Boolean UnitTests::TestTypeMapIsolation() {
 	Boolean ok = Boolean(true);
 
@@ -2428,6 +2500,7 @@ Boolean UnitTests::RunAll() {
 		&& TestParserNeedMoreInput()
 		&& TestREPL()
 		&& TestResetPreservingGlobals()
+		&& TestCompiledProgram()
 		&& TestTypeMapIsolation()
 		&& TestPerProgram()
 	&& TestHostGlobals()

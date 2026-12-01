@@ -358,12 +358,6 @@ void GCManager::SweepInternTable() {
 	for (Int32 i = 0; i < dead.Count(); i++) _internTable.Remove(dead[i]);
 	InternedStrings.Sweep();
 }
-GCString GCManager::GetString(Value v) {
-	if (v.GCSetIndex() == InternedStringSet) {
-		return InternedStrings.Get(v.ItemIndex());
-	}
-	return BigStrings.Get(v.ItemIndex());
-}
 GCList GCManager::GetList(Value v) {
 	return Lists.Get(v.ItemIndex());
 }

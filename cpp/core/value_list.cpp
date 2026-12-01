@@ -25,17 +25,21 @@ Value make_empty_list(void) {
 }
 
 // ── Access ──────────────────────────────────────────────────────────────
+//
+// The paths below that create no list (reads, and ListSet/Push) borrow the
+// list in place with GetRef rather than copying the GCList struct with Get;
+// see the note in value_map.cpp.
 
 int Value::ListCount() const {
     Value list_val = *this;
     if (!list_val.IsList()) return 0;
-    GCList l = GCManager::Lists.Get(list_val.ItemIndex());
+    GCList& l = GCManager::Lists.GetRef(list_val.ItemIndex());
     return l.Count();
 }
 
 int list_capacity(Value list_val) {
     if (!list_val.IsList()) return 0;
-    GCList l = GCManager::Lists.Get(list_val.ItemIndex());
+    GCList& l = GCManager::Lists.GetRef(list_val.ItemIndex());
     // No capacity accessor through the public API; report the element count.
     return l.Count();
 }
@@ -43,7 +47,7 @@ int list_capacity(Value list_val) {
 Value Value::ListGet(int index) const {
     Value list_val = *this;
     if (!list_val.IsList()) return Value::null;
-    GCList l = GCManager::Lists.Get(list_val.ItemIndex());
+    GCList& l = GCManager::Lists.GetRef(list_val.ItemIndex());
     return l.Get(index);
 }
 
@@ -51,22 +55,22 @@ void Value::ListSet(int index, Value item) const {
     Value list_val = *this;
     if (!list_val.IsList()) return;
     int idx = list_val.ItemIndex();
-    GCList l = GCManager::Lists.Get(idx);
+    // Borrowed, not copied: Set creates no list, and a materialization
+    // (computed -> real) lands in the set itself, with nothing to write back.
+    GCList& l = GCManager::Lists.GetRef(idx);
     if (l.Frozen) { vm_raise_runtime_error("Attempt to modify a frozen list"); return; }
-    bool wasComputed = l.Computed;
     l.Set(index, item);
-    if (wasComputed) GCManager::Lists.Set(idx, l);  // write back materialization
 }
 
 void Value::Push(Value item) const {
     Value list_val = *this;
     if (!list_val.IsList()) return;
     int idx = list_val.ItemIndex();
-    GCList l = GCManager::Lists.Get(idx);
+    // Borrowed, not copied: Push creates no list, and a materialization
+    // (computed -> real) lands in the set itself, with nothing to write back.
+    GCList& l = GCManager::Lists.GetRef(idx);
     if (l.Frozen) { vm_raise_runtime_error("Attempt to modify a frozen list"); return; }
-    bool wasComputed = l.Computed;
     l.Push(item);
-    if (wasComputed) GCManager::Lists.Set(idx, l);  // write back materialization
 }
 
 Value Value::Pop() const {

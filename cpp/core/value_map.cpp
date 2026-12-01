@@ -27,17 +27,23 @@ Value Value::make_empty_map(void) {
 }
 
 // ── Access ──────────────────────────────────────────────────────────────
+//
+// The read-only paths below borrow the map in place with GetRef rather than
+// copying the GCMap struct (and refcounting its fields) with Get.  That
+// reference is invalidated by creating any new map, so these paths must not
+// allocate one while holding it; paths that do (NthEntry, IterEntry,
+// map_copy...) still use Get.
 
 int Value::MapCount() const {
     Value map_val = *this;
     if (!map_val.IsMap()) return 0;
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
+    GCMap& m = GCManager::Maps.GetRef(map_val.ItemIndex());
     return m.Count();
 }
 
 int map_capacity(Value map_val) {
     if (!map_val.IsMap()) return 0;
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
+    GCMap& m = GCManager::Maps.GetRef(map_val.ItemIndex());
     // Best-effort: GCMap exposes size only via Count(). Return Count*2 as a
     // proxy since the underlying table maintains 50% load.
     return m.Count() * 2;
@@ -46,7 +52,7 @@ int map_capacity(Value map_val) {
 Value Value::MapGet(Value key) const {
     Value map_val = *this;
     if (!map_val.IsMap()) return Value::null;
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
+    GCMap& m = GCManager::Maps.GetRef(map_val.ItemIndex());
     Value out;
     if (m.TryGet(key, &out)) return out;
     return Value::null;
@@ -55,24 +61,27 @@ Value Value::MapGet(Value key) const {
 bool Value::TryGet(Value key, Value* out_value) const {
     Value map_val = *this;
     if (!map_val.IsMap()) { if (out_value) *out_value = Value::null; return false; }
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
+    GCMap& m = GCManager::Maps.GetRef(map_val.ItemIndex());
     Value out;
     bool ok = m.TryGet(key, &out);
     if (out_value) *out_value = ok ? out : Value::null;
     return ok;
 }
 
-// Walks the __isa chain.
+// Walks the __isa chain.  The key and __isa are each looked up at every level,
+// so both are hashed once, up front, rather than once per level.
 bool Value::Lookup(Value key, Value* out_value) const {
     Value map_val = *this;
     Value current = map_val;
+    int keyHash = MiniScript::Hash(key);
+    int isaHash = Value::magicIsAHash;
     for (int depth = 0; depth < 256; depth++) {
         if (!current.IsMap()) { if (out_value) *out_value = Value::null; return false; }
-        GCMap m = GCManager::Maps.Get(current.ItemIndex());
+        GCMap& m = GCManager::Maps.GetRef(current.ItemIndex());
         Value v;
-        if (m.TryGet(key, &v)) { if (out_value) *out_value = v; return true; }
+        if (m.TryGetH(key, keyHash, &v)) { if (out_value) *out_value = v; return true; }
         Value isa;
-        if (!m.TryGet(Value::magicIsA, &isa)) { if (out_value) *out_value = Value::null; return false; }
+        if (!m.TryGetH(Value::magicIsA, isaHash, &isa)) { if (out_value) *out_value = Value::null; return false; }
         current = isa;
     }
     if (out_value) *out_value = Value::null;
@@ -82,23 +91,25 @@ bool Value::Lookup(Value key, Value* out_value) const {
 bool Value::LookupWithOrigin(Value key, Value* out_value, Value* out_super) const {
     Value map_val = *this;
     Value current = map_val;
+    int keyHash = MiniScript::Hash(key);              // hashed once; see Lookup
+    int isaHash = Value::magicIsAHash;
     for (int depth = 0; depth < 256; depth++) {
         if (!current.IsMap()) {
             if (out_value) *out_value = Value::null;
             if (out_super) *out_super = Value::null;
             return false;
         }
-        GCMap m = GCManager::Maps.Get(current.ItemIndex());
+        GCMap& m = GCManager::Maps.GetRef(current.ItemIndex());
         Value v;
-        if (m.TryGet(key, &v)) {
+        if (m.TryGetH(key, keyHash, &v)) {
             Value isa;
-            m.TryGet(Value::magicIsA, &isa);
+            m.TryGetH(Value::magicIsA, isaHash, &isa);
             if (out_value) *out_value = v;
             if (out_super) *out_super = isa;
             return true;
         }
         Value isa;
-        if (!m.TryGet(Value::magicIsA, &isa)) {
+        if (!m.TryGetH(Value::magicIsA, isaHash, &isa)) {
             if (out_value) *out_value = Value::null;
             if (out_super) *out_super = Value::null;
             return false;
@@ -113,16 +124,16 @@ bool Value::LookupWithOrigin(Value key, Value* out_value, Value* out_super) cons
 bool Value::MapSet(Value key, Value value) const {
     Value map_val = *this;
     if (!map_val.IsMap()) return false;
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
-    if (m.Frozen) { vm_raise_runtime_error("Attempt to modify a frozen map"); return false; }
+    if (GCManager::Maps.GetRef(map_val.ItemIndex()).Frozen) { vm_raise_runtime_error("Attempt to modify a frozen map"); return false; }
     // A list or map key is stored as a frozen copy (or as itself, if already
     // frozen), so it can't be mutated while in the map; see FROZEN_VALUES.md.
     if (key.IsList() || key.IsMap()) key = key.FrozenCopy();
-    m.Set(key, value);
+    // Borrow the map only now, after FrozenCopy, which can create a map and so
+    // invalidate a reference into the set.  Set itself creates none.
+    GCManager::Maps.GetRef(map_val.ItemIndex()).Set(key, value);
     // Storing a setter key here declares a property setter, and this path -- a
     // host, or an intrinsic class map being built -- goes around the VM's
-    // assignment path, which is what would otherwise notice.  Through the set,
-    // not through m: GCMap is a struct and Get() returned a copy.  The
+    // assignment path, which is what would otherwise notice.  The
     // generation bump is needed because, unlike a map still being born (see
     // GCMap::SeedOrder), this map may already have descendants whose chains
     // were stamped clean.  Mirrors cs/Value.cs MapSet.
@@ -147,7 +158,7 @@ bool Value::MapRemove(Value key) const {
 bool Value::HasKey(Value key) const {
     Value map_val = *this;
     if (!map_val.IsMap()) return false;
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
+    GCMap& m = GCManager::Maps.GetRef(map_val.ItemIndex());
     Value v;
     return m.TryGet(key, &v);
 }
@@ -217,7 +228,7 @@ bool map_iterator_next(MapIterator* iter, Value* out_key, Value* out_value) {
         if (out_value) *out_value = Value::null;
         return false;
     }
-    GCMap m = GCManager::Maps.Get(iter->map_idx);
+    GCMap& m = GCManager::Maps.GetRef(iter->map_idx);
     int next = m.NextEntry(iter->iter);
     // -1, exactly, is NextEntry's "no more entries".  Other negatives are real
     // entries: a VarMap's register-backed keys are encoded as -(regIdx + 2),
@@ -251,7 +262,7 @@ Value Value::NthEntry(int n) const {
 int Value::IterNext(int iter) const {
     Value map_val = *this;
     if (!map_val.IsMap() || iter == Value::MAP_ITER_DONE) return Value::MAP_ITER_DONE;
-    GCMap m = GCManager::Maps.Get(map_val.ItemIndex());
+    GCMap& m = GCManager::Maps.GetRef(map_val.ItemIndex());
     int next = m.NextEntry(iter);
     return next == -1 ? Value::MAP_ITER_DONE : next;   // see map_iterator_next
 }

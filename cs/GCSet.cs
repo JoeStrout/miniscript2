@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using static System.Runtime.CompilerServices.MethodImplOptions;
 // H: #include "GCInterfaces.g.h"
 // H: #include "GCItems.g.h"
@@ -186,6 +187,15 @@ public class GCStringSet : GCSetBase {
 		return _items[idx];
 	}
 
+	// Return a reference to the item at idx, to read it in place rather than
+	// copying the struct.  The reference is invalidated by anything that may
+	// grow this set -- that is, by creating any new string -- so use it only
+	// on a path that allocates nothing, and never keep it past that.
+	[MethodImpl(AggressiveInlining)]
+	public ref GCString GetRef(Int32 idx) {
+		return ref CollectionsMarshal.AsSpan(_items)[idx]; // CPP: return _items[idx];
+	}
+
 	[MethodImpl(AggressiveInlining)]
 	public void SetData(Int32 idx, String s) {
 		GCString item = _items[idx];
@@ -263,6 +273,16 @@ public class GCListSet : GCSetBase {
 		return _items[idx];
 	}
 
+	// Return a reference to the item at idx, to read it in place rather than
+	// copying the struct (which in C++ copies, and refcounts, each of its
+	// class-typed fields).  The reference is invalidated by anything that may
+	// grow this set -- that is, by creating any new list -- so use it only
+	// on a path that allocates nothing, and never keep it past that.
+	[MethodImpl(AggressiveInlining)]
+	public ref GCList GetRef(Int32 idx) {
+		return ref CollectionsMarshal.AsSpan(_items)[idx]; // CPP: return _items[idx];
+	}
+
 	public void Init(Int32 idx, Int32 capacity) {
 		GCList item = _items[idx];
 		item.Init(capacity);
@@ -314,6 +334,16 @@ public class GCMapSet : GCSetBase {
 	[MethodImpl(AggressiveInlining)]
 	public GCMap Get(Int32 idx) {
 		return _items[idx];
+	}
+
+	// Return a reference to the item at idx, to read it in place rather than
+	// copying the struct (which in C++ copies, and refcounts, each of its
+	// class-typed fields).  The reference is invalidated by anything that may
+	// grow this set -- that is, by creating any new map -- so use it only
+	// on a path that allocates nothing, and never keep it past that.
+	[MethodImpl(AggressiveInlining)]
+	public ref GCMap GetRef(Int32 idx) {
+		return ref CollectionsMarshal.AsSpan(_items)[idx]; // CPP: return _items[idx];
 	}
 
 	public void Init(Int32 idx, Int32 capacity) {

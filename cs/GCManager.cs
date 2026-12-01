@@ -626,11 +626,14 @@ public static class GCManager {
 
 	// ── Convenience accessors ─────────────────────────────────────────────────
 
-	public static GCString GetString(Value v) {
+	// A reference to a heap string's item, in whichever set holds it.  Like
+	// GCStringSet.GetRef, it is invalidated by creating any new string.
+	[MethodImpl(AggressiveInlining)]
+	public static ref GCString GetString(Value v) {
 		if (v.GCSetIndex() == InternedStringSet) {
-			return InternedStrings.Get(v.ItemIndex());
+			return ref InternedStrings.GetRef(v.ItemIndex()); // CPP: return InternedStrings.GetRef(v.ItemIndex());
 		}
-		return BigStrings.Get(v.ItemIndex());
+		return ref BigStrings.GetRef(v.ItemIndex()); // CPP: return BigStrings.GetRef(v.ItemIndex());
 	}
 	public static GCList GetList(Value v) {
 		return Lists.Get(v.ItemIndex());

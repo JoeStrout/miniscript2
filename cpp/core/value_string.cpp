@@ -34,8 +34,7 @@ namespace {
 // Goes through GCManager::GetString so it reads from the right set: a heap
 // string may be a BigStrings slot or an InternedStrings slot (see adopt_ss).
 const StringStorage* heap_string_storage(Value v) {
-    GCString s = GCManager::GetString(v);
-    return s.Data.getStorageRaw();
+    return GCManager::GetString(v).Data.getStorageRaw();
 }
 
 // Adopt a freshly malloc'd StringStorage* (e.g. from ss_*) into the GC system.

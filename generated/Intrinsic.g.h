@@ -108,36 +108,36 @@ struct Intrinsic {
 	friend bool IsNull(const Intrinsic& inst) { return inst.storage == nullptr; }
 	private: IntrinsicStorage* get() const;
 
-	public: String Name();
-	public: void set_Name(String _v);
-	public: NativeCallbackDelegate Code();
-	public: void set_Code(NativeCallbackDelegate _v);
-	private: List<String> _paramNames();
-	private: void set__paramNames(List<String> _v);
-	private: List<Value> _paramDefaults();
-	private: void set__paramDefaults(List<Value> _v);
-	private: UInt32 _acceptsErrorMask();
-	private: void set__acceptsErrorMask(UInt32 _v);
-	public: Boolean AffectsState();
-	public: void set_AffectsState(Boolean _v);
-	private: FuncDef _funcDef();
-	private: void set__funcDef(FuncDef _v);
-	private: Value _funcRef();
-	private: void set__funcRef(Value _v);
-	private: Value _nameValue(); // Name as a Value, for the VM's lookup table
-	private: void set__nameValue(Value _v); // Name as a Value, for the VM's lookup table
-	private: List<Intrinsic> _all();
-	private: void set__all(List<Intrinsic> _v);
-	private: Dictionary<String, Intrinsic> _byName();
-	private: void set__byName(Dictionary<String, Intrinsic> _v);
-	private: Boolean _initialized();
-	private: void set__initialized(Boolean _v);
-	private: Boolean _markCallbackRegistered();
-	private: void set__markCallbackRegistered(Boolean _v);
-	private: List<Value> _shortNameKeys();
-	private: void set__shortNameKeys(List<Value> _v);
-	private: List<String> _shortNameVals();
-	private: void set__shortNameVals(List<String> _v);
+	public: String& Name() const;
+	public: void set_Name(String _v) const;
+	public: NativeCallbackDelegate& Code() const;
+	public: void set_Code(NativeCallbackDelegate _v) const;
+	private: List<String>& _paramNames() const;
+	private: void set__paramNames(List<String> _v) const;
+	private: List<Value>& _paramDefaults() const;
+	private: void set__paramDefaults(List<Value> _v) const;
+	private: UInt32 _acceptsErrorMask() const;
+	private: void set__acceptsErrorMask(UInt32 _v) const;
+	public: Boolean AffectsState() const;
+	public: void set_AffectsState(Boolean _v) const;
+	private: FuncDef& _funcDef() const;
+	private: void set__funcDef(FuncDef _v) const;
+	private: Value _funcRef() const;
+	private: void set__funcRef(Value _v) const;
+	private: Value _nameValue() const; // Name as a Value, for the VM's lookup table
+	private: void set__nameValue(Value _v) const; // Name as a Value, for the VM's lookup table
+	private: List<Intrinsic>& _all() const;
+	private: void set__all(List<Intrinsic> _v) const;
+	private: Dictionary<String, Intrinsic>& _byName() const;
+	private: void set__byName(Dictionary<String, Intrinsic> _v) const;
+	private: Boolean _initialized() const;
+	private: void set__initialized(Boolean _v) const;
+	private: Boolean _markCallbackRegistered() const;
+	private: void set__markCallbackRegistered(Boolean _v) const;
+	private: List<Value>& _shortNameKeys() const;
+	private: void set__shortNameKeys(List<Value> _v) const;
+	private: List<String>& _shortNameVals() const;
+	private: void set__shortNameVals(List<String> _v) const;
 
 	// Set for an intrinsic that changes state (or returns nothing), so that an
 	// error argument it did not ask for terminates rather than being returned.
@@ -167,15 +167,15 @@ struct Intrinsic {
 
 	public: static Intrinsic Create(String name) { return IntrinsicStorage::Create(name); }
 
-	public: inline void AddParam(String name);
+	public: inline void AddParam(String name) const;
 
-	public: inline void AddParam(String name, Value defaultValue);
+	public: inline void AddParam(String name, Value defaultValue) const;
 
 	// Declare a parameter that accepts an error argument.  By default an error
 	// never reaches an intrinsic (see FuncDef.AcceptsErrorMask).  Accept one only
 	// where the intrinsic has a real use for it -- showing it, storing it, or
 	// searching for it -- and never lets it vanish silently.
-	public: inline void AddParam(String name, Value defaultValue, Boolean acceptsError);
+	public: inline void AddParam(String name, Value defaultValue, Boolean acceptsError) const;
 
 	public: static Intrinsic GetByName(String name) { return IntrinsicStorage::GetByName(name); }
 
@@ -186,12 +186,12 @@ struct Intrinsic {
 	// live for the lifetime of the process and are shared across VMs and
 	// resets, and the name is a key in every VM's intrinsics table (an
 	// interned string would otherwise be swept by a full collection).
-	private: inline void EnsureBuilt();
+	private: inline void EnsureBuilt() const;
 
-	public: inline Value GetFunc();
+	public: inline Value GetFunc() const;
 
 	// Build a FuncDef from this intrinsic's definition.
-	public: inline FuncDef BuildFuncDef();
+	public: inline FuncDef BuildFuncDef() const;
 
 	// Populate the VM's intrinsics name->funcref table.  Intrinsic FuncDefs and
 	// their funcref Values are built once (lazily) and shared across all VMs.
@@ -203,41 +203,41 @@ struct Intrinsic {
 // INLINE METHODS
 
 inline IntrinsicStorage* Intrinsic::get() const { return static_cast<IntrinsicStorage*>(storage.get()); }
-inline String Intrinsic::Name() { return get()->Name; }
-inline void Intrinsic::set_Name(String _v) { get()->Name = _v; }
-inline NativeCallbackDelegate Intrinsic::Code() { return get()->Code; }
-inline void Intrinsic::set_Code(NativeCallbackDelegate _v) { get()->Code = _v; }
-inline List<String> Intrinsic::_paramNames() { return get()->_paramNames; }
-inline void Intrinsic::set__paramNames(List<String> _v) { get()->_paramNames = _v; }
-inline List<Value> Intrinsic::_paramDefaults() { return get()->_paramDefaults; }
-inline void Intrinsic::set__paramDefaults(List<Value> _v) { get()->_paramDefaults = _v; }
-inline UInt32 Intrinsic::_acceptsErrorMask() { return get()->_acceptsErrorMask; }
-inline void Intrinsic::set__acceptsErrorMask(UInt32 _v) { get()->_acceptsErrorMask = _v; }
-inline Boolean Intrinsic::AffectsState() { return get()->AffectsState; }
-inline void Intrinsic::set_AffectsState(Boolean _v) { get()->AffectsState = _v; }
-inline FuncDef Intrinsic::_funcDef() { return get()->_funcDef; }
-inline void Intrinsic::set__funcDef(FuncDef _v) { get()->_funcDef = _v; }
-inline Value Intrinsic::_funcRef() { return get()->_funcRef; }
-inline void Intrinsic::set__funcRef(Value _v) { get()->_funcRef = _v; }
-inline Value Intrinsic::_nameValue() { return get()->_nameValue; } // Name as a Value, for the VM's lookup table
-inline void Intrinsic::set__nameValue(Value _v) { get()->_nameValue = _v; } // Name as a Value, for the VM's lookup table
-inline List<Intrinsic> Intrinsic::_all() { return get()->_all; }
-inline void Intrinsic::set__all(List<Intrinsic> _v) { get()->_all = _v; }
-inline Dictionary<String, Intrinsic> Intrinsic::_byName() { return get()->_byName; }
-inline void Intrinsic::set__byName(Dictionary<String, Intrinsic> _v) { get()->_byName = _v; }
-inline Boolean Intrinsic::_initialized() { return get()->_initialized; }
-inline void Intrinsic::set__initialized(Boolean _v) { get()->_initialized = _v; }
-inline Boolean Intrinsic::_markCallbackRegistered() { return get()->_markCallbackRegistered; }
-inline void Intrinsic::set__markCallbackRegistered(Boolean _v) { get()->_markCallbackRegistered = _v; }
-inline List<Value> Intrinsic::_shortNameKeys() { return get()->_shortNameKeys; }
-inline void Intrinsic::set__shortNameKeys(List<Value> _v) { get()->_shortNameKeys = _v; }
-inline List<String> Intrinsic::_shortNameVals() { return get()->_shortNameVals; }
-inline void Intrinsic::set__shortNameVals(List<String> _v) { get()->_shortNameVals = _v; }
-inline void Intrinsic::AddParam(String name) { return get()->AddParam(name); }
-inline void Intrinsic::AddParam(String name,Value defaultValue) { return get()->AddParam(name, defaultValue); }
-inline void Intrinsic::AddParam(String name,Value defaultValue,Boolean acceptsError) { return get()->AddParam(name, defaultValue, acceptsError); }
-inline void Intrinsic::EnsureBuilt() { return get()->EnsureBuilt(); }
-inline Value Intrinsic::GetFunc() { return get()->GetFunc(); }
-inline FuncDef Intrinsic::BuildFuncDef() { return get()->BuildFuncDef(); }
+inline String& Intrinsic::Name() const { return get()->Name; }
+inline void Intrinsic::set_Name(String _v) const { get()->Name = _v; }
+inline NativeCallbackDelegate& Intrinsic::Code() const { return get()->Code; }
+inline void Intrinsic::set_Code(NativeCallbackDelegate _v) const { get()->Code = _v; }
+inline List<String>& Intrinsic::_paramNames() const { return get()->_paramNames; }
+inline void Intrinsic::set__paramNames(List<String> _v) const { get()->_paramNames = _v; }
+inline List<Value>& Intrinsic::_paramDefaults() const { return get()->_paramDefaults; }
+inline void Intrinsic::set__paramDefaults(List<Value> _v) const { get()->_paramDefaults = _v; }
+inline UInt32 Intrinsic::_acceptsErrorMask() const { return get()->_acceptsErrorMask; }
+inline void Intrinsic::set__acceptsErrorMask(UInt32 _v) const { get()->_acceptsErrorMask = _v; }
+inline Boolean Intrinsic::AffectsState() const { return get()->AffectsState; }
+inline void Intrinsic::set_AffectsState(Boolean _v) const { get()->AffectsState = _v; }
+inline FuncDef& Intrinsic::_funcDef() const { return get()->_funcDef; }
+inline void Intrinsic::set__funcDef(FuncDef _v) const { get()->_funcDef = _v; }
+inline Value Intrinsic::_funcRef() const { return get()->_funcRef; }
+inline void Intrinsic::set__funcRef(Value _v) const { get()->_funcRef = _v; }
+inline Value Intrinsic::_nameValue() const { return get()->_nameValue; } // Name as a Value, for the VM's lookup table
+inline void Intrinsic::set__nameValue(Value _v) const { get()->_nameValue = _v; } // Name as a Value, for the VM's lookup table
+inline List<Intrinsic>& Intrinsic::_all() const { return get()->_all; }
+inline void Intrinsic::set__all(List<Intrinsic> _v) const { get()->_all = _v; }
+inline Dictionary<String, Intrinsic>& Intrinsic::_byName() const { return get()->_byName; }
+inline void Intrinsic::set__byName(Dictionary<String, Intrinsic> _v) const { get()->_byName = _v; }
+inline Boolean Intrinsic::_initialized() const { return get()->_initialized; }
+inline void Intrinsic::set__initialized(Boolean _v) const { get()->_initialized = _v; }
+inline Boolean Intrinsic::_markCallbackRegistered() const { return get()->_markCallbackRegistered; }
+inline void Intrinsic::set__markCallbackRegistered(Boolean _v) const { get()->_markCallbackRegistered = _v; }
+inline List<Value>& Intrinsic::_shortNameKeys() const { return get()->_shortNameKeys; }
+inline void Intrinsic::set__shortNameKeys(List<Value> _v) const { get()->_shortNameKeys = _v; }
+inline List<String>& Intrinsic::_shortNameVals() const { return get()->_shortNameVals; }
+inline void Intrinsic::set__shortNameVals(List<String> _v) const { get()->_shortNameVals = _v; }
+inline void Intrinsic::AddParam(String name) const { return get()->AddParam(name); }
+inline void Intrinsic::AddParam(String name,Value defaultValue) const { return get()->AddParam(name, defaultValue); }
+inline void Intrinsic::AddParam(String name,Value defaultValue,Boolean acceptsError) const { return get()->AddParam(name, defaultValue, acceptsError); }
+inline void Intrinsic::EnsureBuilt() const { return get()->EnsureBuilt(); }
+inline Value Intrinsic::GetFunc() const { return get()->GetFunc(); }
+inline FuncDef Intrinsic::BuildFuncDef() const { return get()->BuildFuncDef(); }
 
 } // end of namespace MiniScript

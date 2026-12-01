@@ -135,76 +135,76 @@ struct Assembler {
 	public: static Assembler New() {
 		return Assembler(std::make_shared<AssemblerStorage>());
 	}
-	public: List<FuncDef> Functions(); // all functions
-	public: void set_Functions(List<FuncDef> _v); // all functions
-	public: FuncDef Current(); // function we are currently building
-	public: void set_Current(FuncDef _v); // function we are currently building
-	private: List<String> _labelNames(); // label names within current function
-	private: void set__labelNames(List<String> _v); // label names within current function
-	private: List<Int32> _labelAddresses(); // corresponding instruction addresses within current function
-	private: void set__labelAddresses(List<Int32> _v); // corresponding instruction addresses within current function
-	public: Boolean HasError();
-	public: void set_HasError(Boolean _v);
-	public: String ErrorMessage();
-	public: void set_ErrorMessage(String _v);
-	public: Int32 CurrentLineNumber();
-	public: void set_CurrentLineNumber(Int32 _v);
-	public: String CurrentLine();
-	public: void set_CurrentLine(String _v);
+	public: List<FuncDef>& Functions() const; // all functions
+	public: void set_Functions(List<FuncDef> _v) const; // all functions
+	public: FuncDef& Current() const; // function we are currently building
+	public: void set_Current(FuncDef _v) const; // function we are currently building
+	private: List<String>& _labelNames() const; // label names within current function
+	private: void set__labelNames(List<String> _v) const; // label names within current function
+	private: List<Int32>& _labelAddresses() const; // corresponding instruction addresses within current function
+	private: void set__labelAddresses(List<Int32> _v) const; // corresponding instruction addresses within current function
+	public: Boolean HasError() const;
+	public: void set_HasError(Boolean _v) const;
+	public: String& ErrorMessage() const;
+	public: void set_ErrorMessage(String _v) const;
+	public: Int32 CurrentLineNumber() const;
+	public: void set_CurrentLineNumber(Int32 _v) const;
+	public: String& CurrentLine() const;
+	public: void set_CurrentLine(String _v) const;
 
 	// Multiple functions support
 
 	// Error handling state
 
 	// Helper to find a function by name (returns -1 if not found)
-	public: inline Int32 FindFunctionIndex(String name);
+	public: inline Int32 FindFunctionIndex(String name) const;
 
 	// Helper to find a function by name.
 	// C#: returns null if not found; C++: returns an empty FuncDef.
-	public: inline FuncDef FindFunction(String name);
+	public: inline FuncDef FindFunction(String name) const;
 
 	// Helper to check if a function exists
-	public: inline Boolean HasFunction(String name);
+	public: inline Boolean HasFunction(String name) const;
 
 	public: static List<String> GetTokens(String line) { return AssemblerStorage::GetTokens(line); }
 	
-	private: inline void SetCurrentLine(Int32 lineNumber, String line);
+	private: inline void SetCurrentLine(Int32 lineNumber, String line) const;
 	
-	public: inline void ClearError();
+	public: inline void ClearError() const;
 	
-	private: inline void Error(String errMsg);
+	private: inline void Error(String errMsg) const;
 	
 	// Assemble a single source line, add to our current function,
 	// and also return its value (mainly for unit testing).
-	public: inline UInt32 AddLine(String line);
+	public: inline UInt32 AddLine(String line) const;
 	
-	public: inline UInt32 AddLine(String line, Int32 lineNumber);
+	public: inline UInt32 AddLine(String line, Int32 lineNumber) const;
 	
 	// Resolve a branch target (label name or numeric literal) into a relative
 	// offset, and range-check it against [minVal, maxVal].
-	private: inline Int32 ResolveBranchOffset(String target, Int32 minVal, Int32 maxVal, String rangeName);
+	private: inline Int32 ResolveBranchOffset(String target, Int32 minVal, Int32 maxVal, String rangeName) const;
 
 	// Map mnemonic to opcode for simple rA_rB_rC arithmetic/logic ops.
 	private: static Opcode ArithmeticOpcode(String mnemonic) { return AssemblerStorage::ArithmeticOpcode(mnemonic); }
 
 	// Helper to parse register like "r5" -> 5
-	private: inline Byte ParseRegister(String reg);
+	private: inline Byte ParseRegister(String reg) const;
 
 	// Core integer parser: parses digits, checks against [minVal, maxVal].
-	private: inline Int64 ParseIntRange(String num, Int64 minVal, Int64 maxVal, String rangeName);
+	private: inline Int64 ParseIntRange(String num, Int64 minVal, Int64 maxVal, String rangeName) const;
 
-	private: inline Byte ParseByte(String num);
+	private: inline Byte ParseByte(String num) const;
 
 	// An 8-bit operand the VM reads back as signed (the iC field of the
 	// comparison opcodes).  Accepts -128..127 and stores the two's-complement
 	// byte, so a negative immediate survives the round trip.
-	private: inline Byte ParseSByte(String num);
+	private: inline Byte ParseSByte(String num) const;
 
-	private: inline Int16 ParseInt16(String num);
+	private: inline Int16 ParseInt16(String num) const;
 
-	private: inline Int32 ParseInt24(String num);
+	private: inline Int32 ParseInt24(String num) const;
 
-	private: inline Int32 ParseInt32(String num);
+	private: inline Int32 ParseInt32(String num) const;
 
 	// Helper to determine if a token is a label (ends with colon)
 	private: static Boolean IsLabel(String token) { return AssemblerStorage::IsLabel(token); }
@@ -217,13 +217,13 @@ struct Assembler {
 
 	// Add a new empty function to our function list.
 	// Return true on success, false if failed (because function already exists).
-	private: inline bool AddFunction(String functionName);
+	private: inline bool AddFunction(String functionName) const;
 
 	// Helper to find the address of a label
-	private: inline Int32 FindLabelAddress(String labelName);
+	private: inline Int32 FindLabelAddress(String labelName) const;
 
 	// Helper to add a constant to the constants table and return its index
-	private: inline Int32 AddConstant(Value value);
+	private: inline Int32 AddConstant(Value value) const;
 
 	// Helper to check if a token is a string literal (surrounded by quotes)
 	private: static Boolean IsStringLiteral(String token) { return AssemblerStorage::IsStringLiteral(token); }
@@ -233,61 +233,61 @@ struct Assembler {
 	private: static Boolean NeedsConstant(String token) { return AssemblerStorage::NeedsConstant(token); }
 
 	// Helper to create a Value from a token
-	private: inline Value ParseAsConstant(String token);
+	private: inline Value ParseAsConstant(String token) const;
 
 	// Helper to parse a double from a string (basic implementation)
-	private: inline Double ParseDouble(String str);
+	private: inline Double ParseDouble(String str) const;
 
 	// Multi-function assembly with support for @function: labels
-	public: inline void Assemble(List<String> sourceLines);
+	public: inline void Assemble(List<String> sourceLines) const;
 
 	// Assemble a single function from sourceLines, starting at startLine,
 	// and proceeding until we hit another function label or run out of lines.
 	// Return the line number after this function ends.
-	private: inline Int32 AssembleFunction(List<String> sourceLines, Int32 startLine);
+	private: inline Int32 AssembleFunction(List<String> sourceLines, Int32 startLine) const;
 }; // end of struct Assembler
 
 // INLINE METHODS
 
 inline AssemblerStorage* Assembler::get() const { return static_cast<AssemblerStorage*>(storage.get()); }
-inline List<FuncDef> Assembler::Functions() { return get()->Functions; } // all functions
-inline void Assembler::set_Functions(List<FuncDef> _v) { get()->Functions = _v; } // all functions
-inline FuncDef Assembler::Current() { return get()->Current; } // function we are currently building
-inline void Assembler::set_Current(FuncDef _v) { get()->Current = _v; } // function we are currently building
-inline List<String> Assembler::_labelNames() { return get()->_labelNames; } // label names within current function
-inline void Assembler::set__labelNames(List<String> _v) { get()->_labelNames = _v; } // label names within current function
-inline List<Int32> Assembler::_labelAddresses() { return get()->_labelAddresses; } // corresponding instruction addresses within current function
-inline void Assembler::set__labelAddresses(List<Int32> _v) { get()->_labelAddresses = _v; } // corresponding instruction addresses within current function
-inline Boolean Assembler::HasError() { return get()->HasError; }
-inline void Assembler::set_HasError(Boolean _v) { get()->HasError = _v; }
-inline String Assembler::ErrorMessage() { return get()->ErrorMessage; }
-inline void Assembler::set_ErrorMessage(String _v) { get()->ErrorMessage = _v; }
-inline Int32 Assembler::CurrentLineNumber() { return get()->CurrentLineNumber; }
-inline void Assembler::set_CurrentLineNumber(Int32 _v) { get()->CurrentLineNumber = _v; }
-inline String Assembler::CurrentLine() { return get()->CurrentLine; }
-inline void Assembler::set_CurrentLine(String _v) { get()->CurrentLine = _v; }
-inline Int32 Assembler::FindFunctionIndex(String name) { return get()->FindFunctionIndex(name); }
-inline FuncDef Assembler::FindFunction(String name) { return get()->FindFunction(name); }
-inline Boolean Assembler::HasFunction(String name) { return get()->HasFunction(name); }
-inline void Assembler::SetCurrentLine(Int32 lineNumber,String line) { return get()->SetCurrentLine(lineNumber, line); }
-inline void Assembler::ClearError() { return get()->ClearError(); }
-inline void Assembler::Error(String errMsg) { return get()->Error(errMsg); }
-inline UInt32 Assembler::AddLine(String line) { return get()->AddLine(line); }
-inline UInt32 Assembler::AddLine(String line,Int32 lineNumber) { return get()->AddLine(line, lineNumber); }
-inline Int32 Assembler::ResolveBranchOffset(String target,Int32 minVal,Int32 maxVal,String rangeName) { return get()->ResolveBranchOffset(target, minVal, maxVal, rangeName); }
-inline Byte Assembler::ParseRegister(String reg) { return get()->ParseRegister(reg); }
-inline Int64 Assembler::ParseIntRange(String num,Int64 minVal,Int64 maxVal,String rangeName) { return get()->ParseIntRange(num, minVal, maxVal, rangeName); }
-inline Byte Assembler::ParseByte(String num) { return get()->ParseByte(num); }
-inline Byte Assembler::ParseSByte(String num) { return get()->ParseSByte(num); }
-inline Int16 Assembler::ParseInt16(String num) { return get()->ParseInt16(num); }
-inline Int32 Assembler::ParseInt24(String num) { return get()->ParseInt24(num); }
-inline Int32 Assembler::ParseInt32(String num) { return get()->ParseInt32(num); }
-inline bool Assembler::AddFunction(String functionName) { return get()->AddFunction(functionName); }
-inline Int32 Assembler::FindLabelAddress(String labelName) { return get()->FindLabelAddress(labelName); }
-inline Int32 Assembler::AddConstant(Value value) { return get()->AddConstant(value); }
-inline Value Assembler::ParseAsConstant(String token) { return get()->ParseAsConstant(token); }
-inline Double Assembler::ParseDouble(String str) { return get()->ParseDouble(str); }
-inline void Assembler::Assemble(List<String> sourceLines) { return get()->Assemble(sourceLines); }
-inline Int32 Assembler::AssembleFunction(List<String> sourceLines,Int32 startLine) { return get()->AssembleFunction(sourceLines, startLine); }
+inline List<FuncDef>& Assembler::Functions() const { return get()->Functions; } // all functions
+inline void Assembler::set_Functions(List<FuncDef> _v) const { get()->Functions = _v; } // all functions
+inline FuncDef& Assembler::Current() const { return get()->Current; } // function we are currently building
+inline void Assembler::set_Current(FuncDef _v) const { get()->Current = _v; } // function we are currently building
+inline List<String>& Assembler::_labelNames() const { return get()->_labelNames; } // label names within current function
+inline void Assembler::set__labelNames(List<String> _v) const { get()->_labelNames = _v; } // label names within current function
+inline List<Int32>& Assembler::_labelAddresses() const { return get()->_labelAddresses; } // corresponding instruction addresses within current function
+inline void Assembler::set__labelAddresses(List<Int32> _v) const { get()->_labelAddresses = _v; } // corresponding instruction addresses within current function
+inline Boolean Assembler::HasError() const { return get()->HasError; }
+inline void Assembler::set_HasError(Boolean _v) const { get()->HasError = _v; }
+inline String& Assembler::ErrorMessage() const { return get()->ErrorMessage; }
+inline void Assembler::set_ErrorMessage(String _v) const { get()->ErrorMessage = _v; }
+inline Int32 Assembler::CurrentLineNumber() const { return get()->CurrentLineNumber; }
+inline void Assembler::set_CurrentLineNumber(Int32 _v) const { get()->CurrentLineNumber = _v; }
+inline String& Assembler::CurrentLine() const { return get()->CurrentLine; }
+inline void Assembler::set_CurrentLine(String _v) const { get()->CurrentLine = _v; }
+inline Int32 Assembler::FindFunctionIndex(String name) const { return get()->FindFunctionIndex(name); }
+inline FuncDef Assembler::FindFunction(String name) const { return get()->FindFunction(name); }
+inline Boolean Assembler::HasFunction(String name) const { return get()->HasFunction(name); }
+inline void Assembler::SetCurrentLine(Int32 lineNumber,String line) const { return get()->SetCurrentLine(lineNumber, line); }
+inline void Assembler::ClearError() const { return get()->ClearError(); }
+inline void Assembler::Error(String errMsg) const { return get()->Error(errMsg); }
+inline UInt32 Assembler::AddLine(String line) const { return get()->AddLine(line); }
+inline UInt32 Assembler::AddLine(String line,Int32 lineNumber) const { return get()->AddLine(line, lineNumber); }
+inline Int32 Assembler::ResolveBranchOffset(String target,Int32 minVal,Int32 maxVal,String rangeName) const { return get()->ResolveBranchOffset(target, minVal, maxVal, rangeName); }
+inline Byte Assembler::ParseRegister(String reg) const { return get()->ParseRegister(reg); }
+inline Int64 Assembler::ParseIntRange(String num,Int64 minVal,Int64 maxVal,String rangeName) const { return get()->ParseIntRange(num, minVal, maxVal, rangeName); }
+inline Byte Assembler::ParseByte(String num) const { return get()->ParseByte(num); }
+inline Byte Assembler::ParseSByte(String num) const { return get()->ParseSByte(num); }
+inline Int16 Assembler::ParseInt16(String num) const { return get()->ParseInt16(num); }
+inline Int32 Assembler::ParseInt24(String num) const { return get()->ParseInt24(num); }
+inline Int32 Assembler::ParseInt32(String num) const { return get()->ParseInt32(num); }
+inline bool Assembler::AddFunction(String functionName) const { return get()->AddFunction(functionName); }
+inline Int32 Assembler::FindLabelAddress(String labelName) const { return get()->FindLabelAddress(labelName); }
+inline Int32 Assembler::AddConstant(Value value) const { return get()->AddConstant(value); }
+inline Value Assembler::ParseAsConstant(String token) const { return get()->ParseAsConstant(token); }
+inline Double Assembler::ParseDouble(String str) const { return get()->ParseDouble(str); }
+inline void Assembler::Assemble(List<String> sourceLines) const { return get()->Assemble(sourceLines); }
+inline Int32 Assembler::AssembleFunction(List<String> sourceLines,Int32 startLine) const { return get()->AssembleFunction(sourceLines, startLine); }
 
 } // end of namespace MiniScript

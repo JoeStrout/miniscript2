@@ -41,15 +41,15 @@ struct CodeEmitterBase {
 		return WrapperType(stor); 
 	}
 
-	public: FuncDef PendingFunc();
-	public: void set_PendingFunc(FuncDef _v);
-	public: Int32 CurrentLine();
-	public: void set_CurrentLine(Int32 _v);
-	public: void Emit(Opcode op, String comment); // INS: opcode only
-	public: void EmitA(Opcode op, Int32 a, String comment); // INS_A: 8-bit A field
-	public: void EmitAB(Opcode op, Int32 a, Int32 bc, String comment); // INS_AB: 8-bit A + 16-bit BC
-	public: void EmitBC(Opcode op, Int32 ab, Int32 c, String comment); // INS_BC: 16-bit AB + 8-bit C
-	public: void EmitABC(Opcode op, Int32 a, Int32 b, Int32 c, String comment); // INS_ABC: 8-bit A + 8-bit B + 8-bit C
+	public: FuncDef& PendingFunc() const;
+	public: void set_PendingFunc(FuncDef _v) const;
+	public: Int32 CurrentLine() const;
+	public: void set_CurrentLine(Int32 _v) const;
+	public: void Emit(Opcode op, String comment) const; // INS: opcode only
+	public: void EmitA(Opcode op, Int32 a, String comment) const; // INS_A: 8-bit A field
+	public: void EmitAB(Opcode op, Int32 a, Int32 bc, String comment) const; // INS_AB: 8-bit A + 16-bit BC
+	public: void EmitBC(Opcode op, Int32 ab, Int32 c, String comment) const; // INS_BC: 16-bit AB + 8-bit C
+	public: void EmitABC(Opcode op, Int32 a, Int32 b, Int32 c, String comment) const; // INS_ABC: 8-bit A + 8-bit B + 8-bit C
 	// The function definition being built
 
 	// Source line number to associate with the next emitted instruction.
@@ -59,24 +59,24 @@ struct CodeEmitterBase {
 	// Method names match BytecodeUtil.INS_* patterns
 
 	// Add a constant to the constant pool, return its index
-	public: inline Int32 AddConstant(Value value);
+	public: inline Int32 AddConstant(Value value) const;
 
 	// Add a name to the global-reference table, return its index.  This is the
 	// globals counterpart of AddConstant: the BC operand of GLOADC/GLOADV/GSTORE
 	// indexes this table, not the constant pool.
-	public: inline Int32 AddGlobalRef(Value name);
-	public: Int32 CreateLabel();
-	public: void PlaceLabel(Int32 labelId);
-	public: void EmitJump(Opcode op, Int32 labelId, String comment);
-	public: void EmitBranch(Opcode op, Int32 reg, Int32 labelId, String comment);
+	public: inline Int32 AddGlobalRef(Value name) const;
+	public: Int32 CreateLabel() const;
+	public: void PlaceLabel(Int32 labelId) const;
+	public: void EmitJump(Opcode op, Int32 labelId, String comment) const;
+	public: void EmitBranch(Opcode op, Int32 reg, Int32 labelId, String comment) const;
 
 	// Label management for jumps
 
 	// Track register usage
-	public: inline void ReserveRegister(Int32 registerNumber);
+	public: inline void ReserveRegister(Int32 registerNumber) const;
 
 	// Finalize: set name, do any patching, return the PendingFunc
-	public: inline virtual FuncDef Finalize(String name);
+	public: inline virtual FuncDef Finalize(String name) const;
 }; // end of struct CodeEmitterBase
 
 template<typename WrapperType, typename StorageType> WrapperType As(CodeEmitterBase inst);
@@ -190,36 +190,36 @@ struct BytecodeEmitter : public CodeEmitterBase {
 	BytecodeEmitter(std::nullptr_t) : CodeEmitterBase(nullptr) {}
 	private: BytecodeEmitterStorage* get() const;
 
-	private: Dictionary<Int32, Int32> _labelAddresses(); // labelId -> code address
-	private: void set__labelAddresses(Dictionary<Int32, Int32> _v); // labelId -> code address
-	private: List<LabelReference> _labelRefs(); // pending label references
-	private: void set__labelRefs(List<LabelReference> _v); // pending label references
-	private: Int32 _nextLabelId();
-	private: void set__nextLabelId(Int32 _v);
+	private: Dictionary<Int32, Int32>& _labelAddresses() const; // labelId -> code address
+	private: void set__labelAddresses(Dictionary<Int32, Int32> _v) const; // labelId -> code address
+	private: List<LabelReference>& _labelRefs() const; // pending label references
+	private: void set__labelRefs(List<LabelReference> _v) const; // pending label references
+	private: Int32 _nextLabelId() const;
+	private: void set__nextLabelId(Int32 _v) const;
 
 	public: static BytecodeEmitter New() {
 		return BytecodeEmitter(std::make_shared<BytecodeEmitterStorage>());
 	}
 
-	public: void Emit(Opcode op, String comment) { return get()->Emit(op, comment); }
+	public: void Emit(Opcode op, String comment) const { return get()->Emit(op, comment); }
 
-	public: void EmitA(Opcode op, Int32 a, String comment) { return get()->EmitA(op, a, comment); }
+	public: void EmitA(Opcode op, Int32 a, String comment) const { return get()->EmitA(op, a, comment); }
 
-	public: void EmitAB(Opcode op, Int32 a, Int32 bc, String comment) { return get()->EmitAB(op, a, bc, comment); }
+	public: void EmitAB(Opcode op, Int32 a, Int32 bc, String comment) const { return get()->EmitAB(op, a, bc, comment); }
 
-	public: void EmitBC(Opcode op, Int32 ab, Int32 c, String comment) { return get()->EmitBC(op, ab, c, comment); }
+	public: void EmitBC(Opcode op, Int32 ab, Int32 c, String comment) const { return get()->EmitBC(op, ab, c, comment); }
 
-	public: void EmitABC(Opcode op, Int32 a, Int32 b, Int32 c, String comment) { return get()->EmitABC(op, a, b, c, comment); }
+	public: void EmitABC(Opcode op, Int32 a, Int32 b, Int32 c, String comment) const { return get()->EmitABC(op, a, b, c, comment); }
 
-	public: Int32 CreateLabel() { return get()->CreateLabel(); }
+	public: Int32 CreateLabel() const { return get()->CreateLabel(); }
 
-	public: void PlaceLabel(Int32 labelId) { return get()->PlaceLabel(labelId); }
+	public: void PlaceLabel(Int32 labelId) const { return get()->PlaceLabel(labelId); }
 
-	public: void EmitJump(Opcode op, Int32 labelId, String comment) { return get()->EmitJump(op, labelId, comment); }
+	public: void EmitJump(Opcode op, Int32 labelId, String comment) const { return get()->EmitJump(op, labelId, comment); }
 
-	public: void EmitBranch(Opcode op, Int32 reg, Int32 labelId, String comment) { return get()->EmitBranch(op, reg, labelId, comment); }
+	public: void EmitBranch(Opcode op, Int32 reg, Int32 labelId, String comment) const { return get()->EmitBranch(op, reg, labelId, comment); }
 
-	public: FuncDef Finalize(String name) { return get()->Finalize(name); }
+	public: FuncDef Finalize(String name) const { return get()->Finalize(name); }
 }; // end of struct BytecodeEmitter
 
 // Emits assembly text (for debugging and testing)
@@ -230,81 +230,81 @@ struct AssemblyEmitter : public CodeEmitterBase {
 	AssemblyEmitter(std::nullptr_t) : CodeEmitterBase(nullptr) {}
 	private: AssemblyEmitterStorage* get() const;
 
-	private: List<String> _lines();
-	private: void set__lines(List<String> _v);
-	private: Dictionary<Int32, String> _labelNames();
-	private: void set__labelNames(Dictionary<Int32, String> _v);
-	private: Int32 _nextLabelId();
-	private: void set__nextLabelId(Int32 _v);
+	private: List<String>& _lines() const;
+	private: void set__lines(List<String> _v) const;
+	private: Dictionary<Int32, String>& _labelNames() const;
+	private: void set__labelNames(Dictionary<Int32, String> _v) const;
+	private: Int32 _nextLabelId() const;
+	private: void set__nextLabelId(Int32 _v) const;
 
 	public: static AssemblyEmitter New() {
 		return AssemblyEmitter(std::make_shared<AssemblyEmitterStorage>());
 	}
 
-	public: void Emit(Opcode op, String comment) { return get()->Emit(op, comment); }
+	public: void Emit(Opcode op, String comment) const { return get()->Emit(op, comment); }
 
-	public: void EmitA(Opcode op, Int32 a, String comment) { return get()->EmitA(op, a, comment); }
+	public: void EmitA(Opcode op, Int32 a, String comment) const { return get()->EmitA(op, a, comment); }
 
-	public: void EmitAB(Opcode op, Int32 a, Int32 bc, String comment) { return get()->EmitAB(op, a, bc, comment); }
+	public: void EmitAB(Opcode op, Int32 a, Int32 bc, String comment) const { return get()->EmitAB(op, a, bc, comment); }
 
-	public: void EmitBC(Opcode op, Int32 ab, Int32 c, String comment) { return get()->EmitBC(op, ab, c, comment); }
+	public: void EmitBC(Opcode op, Int32 ab, Int32 c, String comment) const { return get()->EmitBC(op, ab, c, comment); }
 
-	public: void EmitABC(Opcode op, Int32 a, Int32 b, Int32 c, String comment) { return get()->EmitABC(op, a, b, c, comment); }
+	public: void EmitABC(Opcode op, Int32 a, Int32 b, Int32 c, String comment) const { return get()->EmitABC(op, a, b, c, comment); }
 
-	public: Int32 CreateLabel() { return get()->CreateLabel(); }
+	public: Int32 CreateLabel() const { return get()->CreateLabel(); }
 
-	public: void PlaceLabel(Int32 labelId) { return get()->PlaceLabel(labelId); }
+	public: void PlaceLabel(Int32 labelId) const { return get()->PlaceLabel(labelId); }
 
-	public: void EmitJump(Opcode op, Int32 labelId, String comment) { return get()->EmitJump(op, labelId, comment); }
+	public: void EmitJump(Opcode op, Int32 labelId, String comment) const { return get()->EmitJump(op, labelId, comment); }
 
-	public: void EmitBranch(Opcode op, Int32 reg, Int32 labelId, String comment) { return get()->EmitBranch(op, reg, labelId, comment); }
+	public: void EmitBranch(Opcode op, Int32 reg, Int32 labelId, String comment) const { return get()->EmitBranch(op, reg, labelId, comment); }
 
 	// Get the generated assembly text
-	public: inline List<String> GetLines();
+	public: inline List<String> GetLines() const;
 
 	// Get the assembly as a single string
-	public: inline String GetAssembly();
+	public: inline String GetAssembly() const;
 }; // end of struct AssemblyEmitter
 
 // INLINE METHODS
 
 inline CodeEmitterBaseStorage* CodeEmitterBase::get() const { return static_cast<CodeEmitterBaseStorage*>(storage.get()); }
-inline FuncDef CodeEmitterBase::PendingFunc() { return get()->PendingFunc; }
-inline void CodeEmitterBase::set_PendingFunc(FuncDef _v) { get()->PendingFunc = _v; }
-inline Int32 CodeEmitterBase::CurrentLine() { return get()->CurrentLine; }
-inline void CodeEmitterBase::set_CurrentLine(Int32 _v) { get()->CurrentLine = _v; }
-inline void CodeEmitterBase::Emit(Opcode op,String comment) { return get()->Emit(op, comment); } // INS: opcode only
-inline void CodeEmitterBase::EmitA(Opcode op,Int32 a,String comment) { return get()->EmitA(op, a, comment); } // INS_A: 8-bit A field
-inline void CodeEmitterBase::EmitAB(Opcode op,Int32 a,Int32 bc,String comment) { return get()->EmitAB(op, a, bc, comment); } // INS_AB: 8-bit A + 16-bit BC
-inline void CodeEmitterBase::EmitBC(Opcode op,Int32 ab,Int32 c,String comment) { return get()->EmitBC(op, ab, c, comment); } // INS_BC: 16-bit AB + 8-bit C
-inline void CodeEmitterBase::EmitABC(Opcode op,Int32 a,Int32 b,Int32 c,String comment) { return get()->EmitABC(op, a, b, c, comment); } // INS_ABC: 8-bit A + 8-bit B + 8-bit C
-inline Int32 CodeEmitterBase::AddConstant(Value value) { return get()->AddConstant(value); }
-inline Int32 CodeEmitterBase::AddGlobalRef(Value name) { return get()->AddGlobalRef(name); }
-inline Int32 CodeEmitterBase::CreateLabel() { return get()->CreateLabel(); }
-inline void CodeEmitterBase::PlaceLabel(Int32 labelId) { return get()->PlaceLabel(labelId); }
-inline void CodeEmitterBase::EmitJump(Opcode op,Int32 labelId,String comment) { return get()->EmitJump(op, labelId, comment); }
-inline void CodeEmitterBase::EmitBranch(Opcode op,Int32 reg,Int32 labelId,String comment) { return get()->EmitBranch(op, reg, labelId, comment); }
-inline void CodeEmitterBase::ReserveRegister(Int32 registerNumber) { return get()->ReserveRegister(registerNumber); }
-inline FuncDef CodeEmitterBase::Finalize(String name) { return get()->Finalize(name); }
+inline FuncDef& CodeEmitterBase::PendingFunc() const { return get()->PendingFunc; }
+inline void CodeEmitterBase::set_PendingFunc(FuncDef _v) const { get()->PendingFunc = _v; }
+inline Int32 CodeEmitterBase::CurrentLine() const { return get()->CurrentLine; }
+inline void CodeEmitterBase::set_CurrentLine(Int32 _v) const { get()->CurrentLine = _v; }
+inline void CodeEmitterBase::Emit(Opcode op,String comment) const { return get()->Emit(op, comment); } // INS: opcode only
+inline void CodeEmitterBase::EmitA(Opcode op,Int32 a,String comment) const { return get()->EmitA(op, a, comment); } // INS_A: 8-bit A field
+inline void CodeEmitterBase::EmitAB(Opcode op,Int32 a,Int32 bc,String comment) const { return get()->EmitAB(op, a, bc, comment); } // INS_AB: 8-bit A + 16-bit BC
+inline void CodeEmitterBase::EmitBC(Opcode op,Int32 ab,Int32 c,String comment) const { return get()->EmitBC(op, ab, c, comment); } // INS_BC: 16-bit AB + 8-bit C
+inline void CodeEmitterBase::EmitABC(Opcode op,Int32 a,Int32 b,Int32 c,String comment) const { return get()->EmitABC(op, a, b, c, comment); } // INS_ABC: 8-bit A + 8-bit B + 8-bit C
+inline Int32 CodeEmitterBase::AddConstant(Value value) const { return get()->AddConstant(value); }
+inline Int32 CodeEmitterBase::AddGlobalRef(Value name) const { return get()->AddGlobalRef(name); }
+inline Int32 CodeEmitterBase::CreateLabel() const { return get()->CreateLabel(); }
+inline void CodeEmitterBase::PlaceLabel(Int32 labelId) const { return get()->PlaceLabel(labelId); }
+inline void CodeEmitterBase::EmitJump(Opcode op,Int32 labelId,String comment) const { return get()->EmitJump(op, labelId, comment); }
+inline void CodeEmitterBase::EmitBranch(Opcode op,Int32 reg,Int32 labelId,String comment) const { return get()->EmitBranch(op, reg, labelId, comment); }
+inline void CodeEmitterBase::ReserveRegister(Int32 registerNumber) const { return get()->ReserveRegister(registerNumber); }
+inline FuncDef CodeEmitterBase::Finalize(String name) const { return get()->Finalize(name); }
 
 inline BytecodeEmitter::BytecodeEmitter(std::shared_ptr<BytecodeEmitterStorage> stor) : CodeEmitterBase(stor) {}
 inline BytecodeEmitterStorage* BytecodeEmitter::get() const { return static_cast<BytecodeEmitterStorage*>(storage.get()); }
-inline Dictionary<Int32, Int32> BytecodeEmitter::_labelAddresses() { return get()->_labelAddresses; } // labelId -> code address
-inline void BytecodeEmitter::set__labelAddresses(Dictionary<Int32, Int32> _v) { get()->_labelAddresses = _v; } // labelId -> code address
-inline List<LabelReference> BytecodeEmitter::_labelRefs() { return get()->_labelRefs; } // pending label references
-inline void BytecodeEmitter::set__labelRefs(List<LabelReference> _v) { get()->_labelRefs = _v; } // pending label references
-inline Int32 BytecodeEmitter::_nextLabelId() { return get()->_nextLabelId; }
-inline void BytecodeEmitter::set__nextLabelId(Int32 _v) { get()->_nextLabelId = _v; }
+inline Dictionary<Int32, Int32>& BytecodeEmitter::_labelAddresses() const { return get()->_labelAddresses; } // labelId -> code address
+inline void BytecodeEmitter::set__labelAddresses(Dictionary<Int32, Int32> _v) const { get()->_labelAddresses = _v; } // labelId -> code address
+inline List<LabelReference>& BytecodeEmitter::_labelRefs() const { return get()->_labelRefs; } // pending label references
+inline void BytecodeEmitter::set__labelRefs(List<LabelReference> _v) const { get()->_labelRefs = _v; } // pending label references
+inline Int32 BytecodeEmitter::_nextLabelId() const { return get()->_nextLabelId; }
+inline void BytecodeEmitter::set__nextLabelId(Int32 _v) const { get()->_nextLabelId = _v; }
 
 inline AssemblyEmitter::AssemblyEmitter(std::shared_ptr<AssemblyEmitterStorage> stor) : CodeEmitterBase(stor) {}
 inline AssemblyEmitterStorage* AssemblyEmitter::get() const { return static_cast<AssemblyEmitterStorage*>(storage.get()); }
-inline List<String> AssemblyEmitter::_lines() { return get()->_lines; }
-inline void AssemblyEmitter::set__lines(List<String> _v) { get()->_lines = _v; }
-inline Dictionary<Int32, String> AssemblyEmitter::_labelNames() { return get()->_labelNames; }
-inline void AssemblyEmitter::set__labelNames(Dictionary<Int32, String> _v) { get()->_labelNames = _v; }
-inline Int32 AssemblyEmitter::_nextLabelId() { return get()->_nextLabelId; }
-inline void AssemblyEmitter::set__nextLabelId(Int32 _v) { get()->_nextLabelId = _v; }
-inline List<String> AssemblyEmitter::GetLines() { return get()->GetLines(); }
-inline String AssemblyEmitter::GetAssembly() { return get()->GetAssembly(); }
+inline List<String>& AssemblyEmitter::_lines() const { return get()->_lines; }
+inline void AssemblyEmitter::set__lines(List<String> _v) const { get()->_lines = _v; }
+inline Dictionary<Int32, String>& AssemblyEmitter::_labelNames() const { return get()->_labelNames; }
+inline void AssemblyEmitter::set__labelNames(Dictionary<Int32, String> _v) const { get()->_labelNames = _v; }
+inline Int32 AssemblyEmitter::_nextLabelId() const { return get()->_nextLabelId; }
+inline void AssemblyEmitter::set__nextLabelId(Int32 _v) const { get()->_nextLabelId = _v; }
+inline List<String> AssemblyEmitter::GetLines() const { return get()->GetLines(); }
+inline String AssemblyEmitter::GetAssembly() const { return get()->GetAssembly(); }
 
 } // end of namespace MiniScript

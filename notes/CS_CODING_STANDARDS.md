@@ -159,6 +159,19 @@ Use `struct` for simple classes containing a relatively small amount of data.  I
 
 Use `class` for things that contain more data, or where you really need reference semantics.  In C++, such a class becomes a pair of classes: a reference-counted storage class and a thin wrapper class.
 
+### Parameters: `ref`, `out`, and `in`
+
+- `ref` and `out` parameters become **pointers** in C++ (`ref Value x` → `Value* x`), for compatibility with C, and arguments passed to them get `&`.
+- `in` parameters become **const references** in C++ (`in FuncDef f` → `const FuncDef& f`).  Use `in` on hot paths to avoid the copy of a class-typed argument (and its `shared_ptr` refcount increment and decrement), a delegate (a `std::function`, which may heap-allocate on copy), or a large struct.  Don't write `in` at the call site; C# doesn't require it, and the transpiler doesn't expect it.
+- **Pass only locals as `in` arguments, not fields** (or list elements, etc.).  The callee works on the caller's variable itself, not a copy.  If that variable is a field that the callee (or anything it calls) reassigns, the callee sees the change, and in C++ the object it was using may be destroyed out from under it.  When in doubt, copy the field into a local first, and pass the local.
+- A method (static or not) may return `ref T`, which becomes `T&` in C++.  Give each `return ref ...;` line a `// CPP:` replacement without the `ref` (see `GCSet.GetRef`).  As with `in`, the reference must not outlive anything that could invalidate it.
+- In C++, a method can be called through a const reference only if it is `const`.  Wrapper methods are `const` (see below), so an `in` parameter of class type can be used freely; but non-const struct methods can't be called on an `in` struct parameter.
+
+### Wrapper methods and field getters
+
+- All methods of a class's C++ wrapper are `const`: constness of the wrapper (the handle) says nothing about the storage it points to, like `T* const`.  The exception is a class that implements an interface, whose wrapper must match the interface's (non-const) virtual methods.
+- The getter for a class's field returns a **reference** to the field when the field's type is a class (including `String`, `List<>`, and `Dictionary<>`) or a delegate; for other types it returns a value.  So `func.ParamNames.Count` reads the list in place, without copying it.  The reference lives only until the end of the expression, since the transpiled code always declares locals by value.
+
 ### Class Constructors
 
 C# lets you instantiate a class that does not have an explicit constructor.  The transpiler converts `new Foo` instantiation to `Foo::New()`, but it only makes this `New` factory method when it sees an explicit constructor.  So, every class you might `new` needs to have an explicit constructor, even if it is empty.

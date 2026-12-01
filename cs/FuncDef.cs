@@ -13,7 +13,7 @@ namespace MiniScript {
 // H: struct Context;  // forward declaration; defined in VM.g.h
 // H: struct IntrinsicResult;  // forward declaration
 // H: typedef std::function<IntrinsicResult(Context, IntrinsicResult)> NativeCallbackDelegate;
-// H: inline bool IsNull(NativeCallbackDelegate f) { return f == nullptr; }
+// H: inline bool IsNull(const NativeCallbackDelegate& f) { return f == nullptr; }
 public delegate IntrinsicResult NativeCallbackDelegate(Context context, IntrinsicResult partialResult); // CPP:
 
 // Function definition: code, constants, and how many registers it needs

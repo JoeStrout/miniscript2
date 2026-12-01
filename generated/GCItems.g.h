@@ -61,7 +61,8 @@ struct GCList {
 	public: Int32 Count();
 
 	// (Not inlined: in C++ that would put it in GCItems.g.h, which can't see
-	// GCManager, which includes it.)
+	// GCManager, which includes it.  Measured, inlining it by hand saved only
+	// 1-2 ns per push, not worth untangling that include cycle for.)
 	public: void Push(Value v);
 
 	public: Value Get(Int32 i);
@@ -168,6 +169,12 @@ struct GCMap {
 	public: void InitAsGlobals(Globals g);
 
 	public: Boolean TryGet(Value key, Value* value);
+
+	// TryGet, given the key's hash already computed (in C++, Hash(key); see
+	// Value::Lookup, which hashes the key and __isa once per __isa walk rather
+	// than once per level).  C#'s Dictionary can't take a hash, so there the
+	// hash is ignored.  VarMap-backed and globals maps don't use it either.
+	public: Boolean TryGetH(Value key, Int32 hash, Value* value);
 
 	public: void Set(Value key, Value value);
 
@@ -335,6 +342,13 @@ inline void GCList::OnSweep() {
 	Computed = Boolean(false);
 }
 
+inline Boolean GCMap::TryGetH(Value key,Int32 hash,Value* value) {
+	if (!IsNull(_gb) || !IsNull(_vmb)) return TryGet(key, &*value);
+	if (IsNull(Items)) { *value = Value::Null; return Boolean(false); }
+	if (Items.TryGetValueH(key, hash, value)) return Boolean(true);
+	*value = Value::Null;
+	return Boolean(false);
+}
 inline Boolean GCMap::HasKey(Value key) {
 	Value ignored;
 	return TryGet(key, &ignored);

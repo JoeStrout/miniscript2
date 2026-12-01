@@ -46,8 +46,8 @@ struct Parselet {
 		return WrapperType(stor); 
 	}
 
-	public: Precedence Prec();
-	public: void set_Prec(Precedence _v);
+	public: Precedence Prec() const;
+	public: void set_Prec(Precedence _v) const;
 }; // end of struct Parselet
 
 template<typename WrapperType, typename StorageType> WrapperType As(Parselet inst);
@@ -61,7 +61,7 @@ struct PrefixParselet : public Parselet {
 	PrefixParselet(std::nullptr_t) : Parselet(nullptr) {}
 	private: PrefixParseletStorage* get() const;
 
-	public: ASTNode Parse(IParser& parser, Token token);
+	public: ASTNode Parse(IParser& parser, Token token) const;
 }; // end of struct PrefixParselet
 
 template<typename WrapperType, typename StorageType> WrapperType As(PrefixParselet inst);
@@ -74,7 +74,7 @@ struct InfixParselet : public Parselet {
 	InfixParselet(std::nullptr_t) : Parselet(nullptr) {}
 	private: InfixParseletStorage* get() const;
 
-	public: ASTNode Parse(IParser& parser, ASTNode left, Token token);
+	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) const;
 }; // end of struct InfixParselet
 
 template<typename WrapperType, typename StorageType> WrapperType As(InfixParselet inst);
@@ -229,7 +229,7 @@ struct NumberParselet : public PrefixParselet {
 	public: static NumberParselet New() {
 		return NumberParselet(std::make_shared<NumberParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct NumberParselet
 
 // SelfParselet: handles the 'self' keyword.
@@ -243,7 +243,7 @@ struct SelfParselet : public PrefixParselet {
 	public: static SelfParselet New() {
 		return SelfParselet(std::make_shared<SelfParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct SelfParselet
 
 // SuperParselet: handles the 'super' keyword.
@@ -257,7 +257,7 @@ struct SuperParselet : public PrefixParselet {
 	public: static SuperParselet New() {
 		return SuperParselet(std::make_shared<SuperParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct SuperParselet
 
 // ScopeParselet: handles 'locals', 'outer', and 'globals' keywords.
@@ -268,12 +268,12 @@ struct ScopeParselet : public PrefixParselet {
 	ScopeParselet(std::nullptr_t) : PrefixParselet(nullptr) {}
 	private: ScopeParseletStorage* get() const;
 
-	private: ScopeType _scope();
-	private: void set__scope(ScopeType _v);
+	private: ScopeType _scope() const;
+	private: void set__scope(ScopeType _v) const;
 	public: static ScopeParselet New(ScopeType scope) {
 		return ScopeParselet(std::make_shared<ScopeParseletStorage>(scope));
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct ScopeParselet
 
 // ConstantParselet: handles the 'true', 'false', and 'null' keywords.  These
@@ -290,7 +290,7 @@ struct ConstantParselet : public PrefixParselet {
 	public: static ConstantParselet New() {
 		return ConstantParselet(std::make_shared<ConstantParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct ConstantParselet
 
 // StringParselet: handles string literals.
@@ -304,7 +304,7 @@ struct StringParselet : public PrefixParselet {
 	public: static StringParselet New() {
 		return StringParselet(std::make_shared<StringParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct StringParselet
 
 // IdentifierParselet: handles identifiers, as variable references.  (A function
@@ -321,7 +321,7 @@ struct IdentifierParselet : public PrefixParselet {
 	public: static IdentifierParselet New() {
 		return IdentifierParselet(std::make_shared<IdentifierParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct IdentifierParselet
 
 // UnaryOpParselet: handles prefix unary operators like '-' and 'not'.
@@ -332,14 +332,14 @@ struct UnaryOpParselet : public PrefixParselet {
 	UnaryOpParselet(std::nullptr_t) : PrefixParselet(nullptr) {}
 	private: UnaryOpParseletStorage* get() const;
 
-	private: String _op();
-	private: void set__op(String _v);
+	private: String& _op() const;
+	private: void set__op(String _v) const;
 
 	public: static UnaryOpParselet New(String op, Precedence prec) {
 		return UnaryOpParselet(std::make_shared<UnaryOpParseletStorage>(op, prec));
 	}
 
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct UnaryOpParselet
 
 // AddressOfParselet: handles the @ (address-of) operator.
@@ -358,7 +358,7 @@ struct AddressOfParselet : public PrefixParselet {
 		return AddressOfParselet(std::make_shared<AddressOfParseletStorage>());
 	}
 
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct AddressOfParselet
 
 // GroupParselet: handles parenthesized expressions like '(2 + 3)'.
@@ -372,7 +372,7 @@ struct GroupParselet : public PrefixParselet {
 	public: static GroupParselet New() {
 		return GroupParselet(std::make_shared<GroupParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct GroupParselet
 
 // ListParselet: handles list literals like '[1, 2, 3]'.
@@ -386,7 +386,7 @@ struct ListParselet : public PrefixParselet {
 	public: static ListParselet New() {
 		return ListParselet(std::make_shared<ListParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct ListParselet
 
 // MapParselet: handles map literals like '{"a": 1}'.
@@ -400,7 +400,7 @@ struct MapParselet : public PrefixParselet {
 	public: static MapParselet New() {
 		return MapParselet(std::make_shared<MapParseletStorage>());
 	}
-	public: ASTNode Parse(IParser& parser, Token token) { return get()->Parse(parser, token); }
+	public: ASTNode Parse(IParser& parser, Token token) const { return get()->Parse(parser, token); }
 }; // end of struct MapParselet
 
 // BinaryOpParselet: handles binary operators like '+', '-', '*', etc.
@@ -411,10 +411,10 @@ struct BinaryOpParselet : public InfixParselet {
 	BinaryOpParselet(std::nullptr_t) : InfixParselet(nullptr) {}
 	private: BinaryOpParseletStorage* get() const;
 
-	private: String _op();
-	private: void set__op(String _v);
-	private: Boolean _rightAssoc();
-	private: void set__rightAssoc(Boolean _v);
+	private: String& _op() const;
+	private: void set__op(String _v) const;
+	private: Boolean _rightAssoc() const;
+	private: void set__rightAssoc(Boolean _v) const;
 
 	public: static BinaryOpParselet New(String op, Precedence prec, Boolean rightAssoc) {
 		return BinaryOpParselet(std::make_shared<BinaryOpParseletStorage>(op, prec, rightAssoc));
@@ -424,7 +424,7 @@ struct BinaryOpParselet : public InfixParselet {
 		return BinaryOpParselet(std::make_shared<BinaryOpParseletStorage>(op, prec));
 	}
 
-	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) { return get()->Parse(parser, left, token); }
+	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) const { return get()->Parse(parser, left, token); }
 }; // end of struct BinaryOpParselet
 
 // ComparisonParselet: handles comparison operators with Python-style chaining.
@@ -436,14 +436,14 @@ struct ComparisonParselet : public InfixParselet {
 	ComparisonParselet(std::nullptr_t) : InfixParselet(nullptr) {}
 	private: ComparisonParseletStorage* get() const;
 
-	private: String _op();
-	private: void set__op(String _v);
+	private: String& _op() const;
+	private: void set__op(String _v) const;
 
 	public: static ComparisonParselet New(String op, Precedence prec) {
 		return ComparisonParselet(std::make_shared<ComparisonParseletStorage>(op, prec));
 	}
 
-	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) { return get()->Parse(parser, left, token); }
+	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) const { return get()->Parse(parser, left, token); }
 
 	private: static Boolean IsComparisonToken(IParser& parser) { return ComparisonParseletStorage::IsComparisonToken(parser); }
 
@@ -462,7 +462,7 @@ struct CallParselet : public InfixParselet {
 		return CallParselet(std::make_shared<CallParseletStorage>());
 	}
 
-	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) { return get()->Parse(parser, left, token); }
+	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) const { return get()->Parse(parser, left, token); }
 }; // end of struct CallParselet
 
 // IndexParselet: handles index access like 'list[0]' or 'map["key"]'.
@@ -477,7 +477,7 @@ struct IndexParselet : public InfixParselet {
 		return IndexParselet(std::make_shared<IndexParseletStorage>());
 	}
 
-	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) { return get()->Parse(parser, left, token); }
+	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) const { return get()->Parse(parser, left, token); }
 }; // end of struct IndexParselet
 
 // MemberParselet: handles member access like 'obj.field'.
@@ -492,22 +492,22 @@ struct MemberParselet : public InfixParselet {
 		return MemberParselet(std::make_shared<MemberParseletStorage>());
 	}
 
-	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) { return get()->Parse(parser, left, token); }
+	public: ASTNode Parse(IParser& parser, ASTNode left, Token token) const { return get()->Parse(parser, left, token); }
 }; // end of struct MemberParselet
 
 // INLINE METHODS
 
 inline ParseletStorage* Parselet::get() const { return static_cast<ParseletStorage*>(storage.get()); }
-inline Precedence Parselet::Prec() { return get()->Prec; }
-inline void Parselet::set_Prec(Precedence _v) { get()->Prec = _v; }
+inline Precedence Parselet::Prec() const { return get()->Prec; }
+inline void Parselet::set_Prec(Precedence _v) const { get()->Prec = _v; }
 
 inline PrefixParselet::PrefixParselet(std::shared_ptr<PrefixParseletStorage> stor) : Parselet(stor) {}
 inline PrefixParseletStorage* PrefixParselet::get() const { return static_cast<PrefixParseletStorage*>(storage.get()); }
-inline ASTNode PrefixParselet::Parse(IParser& parser,Token token) { return get()->Parse(parser, token); }
+inline ASTNode PrefixParselet::Parse(IParser& parser,Token token) const { return get()->Parse(parser, token); }
 
 inline InfixParselet::InfixParselet(std::shared_ptr<InfixParseletStorage> stor) : Parselet(stor) {}
 inline InfixParseletStorage* InfixParselet::get() const { return static_cast<InfixParseletStorage*>(storage.get()); }
-inline ASTNode InfixParselet::Parse(IParser& parser,ASTNode left,Token token) { return get()->Parse(parser, left, token); }
+inline ASTNode InfixParselet::Parse(IParser& parser,ASTNode left,Token token) const { return get()->Parse(parser, left, token); }
 
 inline NumberParselet::NumberParselet(std::shared_ptr<NumberParseletStorage> stor) : PrefixParselet(stor) {}
 inline NumberParseletStorage* NumberParselet::get() const { return static_cast<NumberParseletStorage*>(storage.get()); }
@@ -520,8 +520,8 @@ inline SuperParseletStorage* SuperParselet::get() const { return static_cast<Sup
 
 inline ScopeParselet::ScopeParselet(std::shared_ptr<ScopeParseletStorage> stor) : PrefixParselet(stor) {}
 inline ScopeParseletStorage* ScopeParselet::get() const { return static_cast<ScopeParseletStorage*>(storage.get()); }
-inline ScopeType ScopeParselet::_scope() { return get()->_scope; }
-inline void ScopeParselet::set__scope(ScopeType _v) { get()->_scope = _v; }
+inline ScopeType ScopeParselet::_scope() const { return get()->_scope; }
+inline void ScopeParselet::set__scope(ScopeType _v) const { get()->_scope = _v; }
 
 inline ConstantParselet::ConstantParselet(std::shared_ptr<ConstantParseletStorage> stor) : PrefixParselet(stor) {}
 inline ConstantParseletStorage* ConstantParselet::get() const { return static_cast<ConstantParseletStorage*>(storage.get()); }
@@ -534,8 +534,8 @@ inline IdentifierParseletStorage* IdentifierParselet::get() const { return stati
 
 inline UnaryOpParselet::UnaryOpParselet(std::shared_ptr<UnaryOpParseletStorage> stor) : PrefixParselet(stor) {}
 inline UnaryOpParseletStorage* UnaryOpParselet::get() const { return static_cast<UnaryOpParseletStorage*>(storage.get()); }
-inline String UnaryOpParselet::_op() { return get()->_op; }
-inline void UnaryOpParselet::set__op(String _v) { get()->_op = _v; }
+inline String& UnaryOpParselet::_op() const { return get()->_op; }
+inline void UnaryOpParselet::set__op(String _v) const { get()->_op = _v; }
 
 inline AddressOfParselet::AddressOfParselet(std::shared_ptr<AddressOfParseletStorage> stor) : PrefixParselet(stor) {}
 inline AddressOfParseletStorage* AddressOfParselet::get() const { return static_cast<AddressOfParseletStorage*>(storage.get()); }
@@ -551,15 +551,15 @@ inline MapParseletStorage* MapParselet::get() const { return static_cast<MapPars
 
 inline BinaryOpParselet::BinaryOpParselet(std::shared_ptr<BinaryOpParseletStorage> stor) : InfixParselet(stor) {}
 inline BinaryOpParseletStorage* BinaryOpParselet::get() const { return static_cast<BinaryOpParseletStorage*>(storage.get()); }
-inline String BinaryOpParselet::_op() { return get()->_op; }
-inline void BinaryOpParselet::set__op(String _v) { get()->_op = _v; }
-inline Boolean BinaryOpParselet::_rightAssoc() { return get()->_rightAssoc; }
-inline void BinaryOpParselet::set__rightAssoc(Boolean _v) { get()->_rightAssoc = _v; }
+inline String& BinaryOpParselet::_op() const { return get()->_op; }
+inline void BinaryOpParselet::set__op(String _v) const { get()->_op = _v; }
+inline Boolean BinaryOpParselet::_rightAssoc() const { return get()->_rightAssoc; }
+inline void BinaryOpParselet::set__rightAssoc(Boolean _v) const { get()->_rightAssoc = _v; }
 
 inline ComparisonParselet::ComparisonParselet(std::shared_ptr<ComparisonParseletStorage> stor) : InfixParselet(stor) {}
 inline ComparisonParseletStorage* ComparisonParselet::get() const { return static_cast<ComparisonParseletStorage*>(storage.get()); }
-inline String ComparisonParselet::_op() { return get()->_op; }
-inline void ComparisonParselet::set__op(String _v) { get()->_op = _v; }
+inline String& ComparisonParselet::_op() const { return get()->_op; }
+inline void ComparisonParselet::set__op(String _v) const { get()->_op = _v; }
 
 inline CallParselet::CallParselet(std::shared_ptr<CallParseletStorage> stor) : InfixParselet(stor) {}
 inline CallParseletStorage* CallParselet::get() const { return static_cast<CallParseletStorage*>(storage.get()); }

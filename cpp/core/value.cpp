@@ -99,6 +99,7 @@ Value Value::valueString    = Value::fromBits(NULL_VALUE);
 Value Value::implicitResult = Value::fromBits(NULL_VALUE);
 Value Value::selfString     = Value::fromBits(NULL_VALUE);
 Value Value::superString    = Value::fromBits(NULL_VALUE);
+int   Value::magicIsAHash   = 0;   // Hash(magicIsA), set with it below
 // Poisoned until GCManager::Init installs the real sentinel (see value.h).
 Value Value::Unassigned     = Value::fromBits(UNASSIGNED_POISON);
 
@@ -107,6 +108,7 @@ int Value::MAP_ITER_DONE = (-2147483647 - 1);  // INT_MIN; mirrors cs/Value.cs
 
 void value_init_constants(void) {
     Value::magicIsA       = Value::make_string("__isa");
+    Value::magicIsAHash   = Hash(Value::magicIsA);
     Value::keyString      = Value::make_string("key");
     Value::valueString    = Value::make_string("value");
     Value::implicitResult = Value::make_string("_");
@@ -643,8 +645,8 @@ uint32_t value_hash(Value v, int depth) {
 
 bool Value::IsFrozen() const {
     Value v = *this;
-    if (v.IsList()) return GCManager::Lists.Get(v.ItemIndex()).Frozen;
-    if (v.IsMap())  return GCManager::Maps.Get(v.ItemIndex()).Frozen;
+    if (v.IsList()) return GCManager::Lists.GetRef(v.ItemIndex()).Frozen;
+    if (v.IsMap())  return GCManager::Maps.GetRef(v.ItemIndex()).Frozen;
     return false;
 }
 

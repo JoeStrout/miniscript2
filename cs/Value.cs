@@ -864,35 +864,35 @@ public readonly struct Value {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public int ListCount() {
 		if (!IsList()) return 0;
-		return GCManager.Lists.Get(ItemIndex()).Count();
+		return GCManager.Lists.GetRef(ItemIndex()).Count();
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public Value ListGet(int index) {
 		if (!IsList()) return Value.Null;
-		return GCManager.Lists.Get(ItemIndex()).Get(index);
+		return GCManager.Lists.GetRef(ItemIndex()).Get(index);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void ListSet(int index, Value item) {
 		if (!IsList()) return;
 		int idx = ItemIndex();
-		GCList list = GCManager.Lists.Get(idx);
+		// Borrowed, not copied: Set creates no list, and a materialization
+		// (computed -> real) lands in the set itself, with nothing to write back.
+		ref GCList list = ref GCManager.Lists.GetRef(idx);
 		if (list.Frozen) { VM.ActiveVM().RaiseRuntimeError("Attempt to modify a frozen list"); return; }
-		bool wasComputed = list.Computed;
 		list.Set(index, item);
-		if (wasComputed) GCManager.Lists.Set(idx, list);  // write back materialization
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Push(Value item) {
 		if (!IsList()) return;
 		int idx = ItemIndex();
-		GCList list = GCManager.Lists.Get(idx);
+		// Borrowed, not copied: Push creates no list, and a materialization
+		// (computed -> real) lands in the set itself, with nothing to write back.
+		ref GCList list = ref GCManager.Lists.GetRef(idx);
 		if (list.Frozen) { VM.ActiveVM().RaiseRuntimeError("Attempt to modify a frozen list"); return; }
-		bool wasComputed = list.Computed;
 		list.Push(item);
-		if (wasComputed) GCManager.Lists.Set(idx, list);  // write back materialization
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1062,19 +1062,19 @@ public readonly struct Value {
 	// ==== MAP OPERATIONS =====================================================
 	public int MapCount() {
 		if (!IsMap()) return 0;
-		return GCManager.Maps.Get(ItemIndex()).Count();
+		return GCManager.Maps.GetRef(ItemIndex()).Count();
 	}
 
 	public Value MapGet(Value key) {
 		if (!IsMap()) return Value.Null;
-		GCManager.Maps.Get(ItemIndex()).TryGet(key, out Value result);
+		GCManager.Maps.GetRef(ItemIndex()).TryGet(key, out Value result);
 		return result;
 	}
 
 	public bool TryGet(Value key, out Value value) {
 		value = Value.Null;
 		if (!IsMap()) return false;
-		return GCManager.Maps.Get(ItemIndex()).TryGet(key, out value);
+		return GCManager.Maps.GetRef(ItemIndex()).TryGet(key, out value);
 	}
 
 	public bool Lookup(Value key, out Value value) {
@@ -1083,7 +1083,7 @@ public readonly struct Value {
 		Value current = this;
 		for (Int32 depth = 0; depth < 256; depth++) {
 			if (!current.IsMap()) return false;
-			GCMap m = GCManager.Maps.Get(current.ItemIndex());
+			ref GCMap m = ref GCManager.Maps.GetRef(current.ItemIndex());
 			if (m.TryGet(key, out value)) return true;
 			if (!m.TryGet(isaKey, out Value isa)) return false;
 			current = isa;
@@ -1098,7 +1098,7 @@ public readonly struct Value {
 		Value current = this;
 		for (Int32 depth = 0; depth < 256; depth++) {
 			if (!current.IsMap()) return false;
-			GCMap m = GCManager.Maps.Get(current.ItemIndex());
+			ref GCMap m = ref GCManager.Maps.GetRef(current.ItemIndex());
 			if (m.TryGet(key, out value)) {
 				m.TryGet(isaKey, out superVal);
 				return true;
@@ -1111,16 +1111,16 @@ public readonly struct Value {
 
 	public bool MapSet(Value key, Value value) {
 		if (!IsMap()) return false;
-		GCMap m = GCManager.Maps.Get(ItemIndex());
-		if (m.Frozen) { VM.ActiveVM().RaiseRuntimeError("Attempt to modify a frozen map"); return false; }
+		if (GCManager.Maps.GetRef(ItemIndex()).Frozen) { VM.ActiveVM().RaiseRuntimeError("Attempt to modify a frozen map"); return false; }
 		// A list or map key is stored as a frozen copy (or as itself, if already
 		// frozen), so it can't be mutated while in the map; see FROZEN_VALUES.md.
 		if (key.IsList() || key.IsMap()) key = key.FrozenCopy();
-		m.Set(key, value);
+		// Borrow the map only now, after FrozenCopy, which can create a map and
+		// so invalidate a reference into the set.  Set itself creates none.
+		GCManager.Maps.GetRef(ItemIndex()).Set(key, value);
 		// Storing a setter key here declares a property setter, and this path --
 		// a host, or an intrinsic class map being built -- goes around the VM's
-		// assignment path, which is what would otherwise notice.  Through the
-		// set, not through m: GCMap is a struct and Get() returned a copy.  The
+		// assignment path, which is what would otherwise notice.  The
 		// generation bump is needed because, unlike a map still being born (see
 		// GCMap.SeedOrder), this map may already have descendants whose chains
 		// were stamped clean.
@@ -1142,7 +1142,7 @@ public readonly struct Value {
 
 	public bool HasKey(Value key) {
 		if (!IsMap()) return false;
-		return GCManager.Maps.Get(ItemIndex()).HasKey(key);
+		return GCManager.Maps.GetRef(ItemIndex()).HasKey(key);
 	}
 
 	public void Clear() {
@@ -1174,7 +1174,7 @@ public readonly struct Value {
 
 	public int IterNext(int iter) {
 		if (!IsMap() || iter == MAP_ITER_DONE) return MAP_ITER_DONE;
-		int next = GCManager.Maps.Get(ItemIndex()).NextEntry(iter);
+		int next = GCManager.Maps.GetRef(ItemIndex()).NextEntry(iter);
 		return next == -1 ? MAP_ITER_DONE : next;
 	}
 
@@ -1210,8 +1210,8 @@ public readonly struct Value {
 
 	// ==== FREEZE OPERATIONS ==================================================
 	public bool IsFrozen() {
-		if (IsList()) return GCManager.Lists.Get(ItemIndex()).Frozen;
-		if (IsMap())  return GCManager.Maps.Get(ItemIndex()).Frozen;
+		if (IsList()) return GCManager.Lists.GetRef(ItemIndex()).Frozen;
+		if (IsMap())  return GCManager.Maps.GetRef(ItemIndex()).Frozen;
 		return false;
 	}
 
@@ -1660,10 +1660,10 @@ public readonly struct Value {
 
 	public static bool map_iterator_next(ref MapIterator iter) {
 		if (iter.MapIndex < 0 || iter.Iter == MAP_ITER_DONE) return false;
-		int next = GCManager.Maps.Get(iter.MapIndex).NextEntry(iter.Iter);
+		int next = GCManager.Maps.GetRef(iter.MapIndex).NextEntry(iter.Iter);
 		if (next == -1) { iter.Iter = MAP_ITER_DONE; return false; }
 		iter.Iter = next;
-		GCMap m = GCManager.Maps.Get(iter.MapIndex);
+		ref GCMap m = ref GCManager.Maps.GetRef(iter.MapIndex);
 		iter.Key = m.KeyAt(next);
 		iter.Val = m.ValueAt(next);
 		return true;

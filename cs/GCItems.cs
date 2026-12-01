@@ -105,7 +105,8 @@ public struct GCList : IGCItem {
 	}
 
 	// (Not inlined: in C++ that would put it in GCItems.g.h, which can't see
-	// GCManager, which includes it.)
+	// GCManager, which includes it.  Measured, inlining it by hand saved only
+	// 1-2 ns per push, not worth untangling that include cycle for.)
 	public void Push(Value v) {
 		if (Computed) Materialize();
 		if (Items == null) Init();
@@ -325,6 +326,19 @@ public struct GCMap : IGCItem {
 
 		if (Items == null) { value = Value.Null; return false; }
 		if (Items.TryGetValue(key, out value)) return true;
+		value = Value.Null;
+		return false;
+	}
+
+	// TryGet, given the key's hash already computed (in C++, Hash(key); see
+	// Value::Lookup, which hashes the key and __isa once per __isa walk rather
+	// than once per level).  C#'s Dictionary can't take a hash, so there the
+	// hash is ignored.  VarMap-backed and globals maps don't use it either.
+	[MethodImpl(AggressiveInlining)]
+	public Boolean TryGetH(Value key, Int32 hash, out Value value) {
+		if (_gb != null || _vmb != null) return TryGet(key, out value);
+		if (Items == null) { value = Value.Null; return false; }
+		if (Items.TryGetValue(key, out value)) return true; // CPP: if (Items.TryGetValueH(key, hash, value)) return Boolean(true);
 		value = Value.Null;
 		return false;
 	}

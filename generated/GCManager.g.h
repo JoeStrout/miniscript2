@@ -331,7 +331,9 @@ class GCManager {
 
 	// ── Convenience accessors ─────────────────────────────────────────────────
 
-	public: static GCString GetString(Value v);
+	// A reference to a heap string's item, in whichever set holds it.  Like
+	// GCStringSet.GetRef, it is invalidated by creating any new string.
+	public: static GCString& GetString(Value v);
 	public: static GCList GetList(Value v);
 	public: static GCMap GetMap(Value v);
 	public: static GCError GetError(Value v);
@@ -349,6 +351,12 @@ inline void GCManager::NoteAlloc(Int64 bytes) {
 inline void GCManager::Mark(Value v) {
 	if (!v.IsGCObject()) return;
 	DispatchMark(v.GCSetIndex(), v.ItemIndex());
+}
+inline GCString& GCManager::GetString(Value v) {
+	if (v.GCSetIndex() == InternedStringSet) {
+		return InternedStrings.GetRef(v.ItemIndex());
+	}
+	return BigStrings.GetRef(v.ItemIndex());
 }
 
 } // end of namespace MiniScript

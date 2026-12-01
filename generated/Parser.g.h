@@ -235,11 +235,11 @@ struct Parser : public IParser {
 	private: void set__needMoreInput(Boolean _v);
 	public: Value Error();
 	public: void set_Error(Value _v);
-	public: String FileName(); // source file name, for error locations ("" if unnamed)
+	public: String& FileName(); // source file name, for error locations ("" if unnamed)
 	public: void set_FileName(String _v); // source file name, for error locations ("" if unnamed)
-	private: Dictionary<TokenType, PrefixParselet> _prefixParselets();
+	private: Dictionary<TokenType, PrefixParselet>& _prefixParselets();
 	private: void set__prefixParselets(Dictionary<TokenType, PrefixParselet> _v);
-	private: Dictionary<TokenType, InfixParselet> _infixParselets();
+	private: Dictionary<TokenType, InfixParselet>& _infixParselets();
 	private: void set__infixParselets(Dictionary<TokenType, InfixParselet> _v);
 
 	// Parselet tables - indexed by TokenType
@@ -437,11 +437,11 @@ inline Boolean Parser::_needMoreInput() { return get()->_needMoreInput; }
 inline void Parser::set__needMoreInput(Boolean _v) { get()->_needMoreInput = _v; }
 inline Value Parser::Error() { return get()->Error; }
 inline void Parser::set_Error(Value _v) { get()->Error = _v; }
-inline String Parser::FileName() { return get()->FileName; } // source file name, for error locations ("" if unnamed)
+inline String& Parser::FileName() { return get()->FileName; } // source file name, for error locations ("" if unnamed)
 inline void Parser::set_FileName(String _v) { get()->FileName = _v; } // source file name, for error locations ("" if unnamed)
-inline Dictionary<TokenType, PrefixParselet> Parser::_prefixParselets() { return get()->_prefixParselets; }
+inline Dictionary<TokenType, PrefixParselet>& Parser::_prefixParselets() { return get()->_prefixParselets; }
 inline void Parser::set__prefixParselets(Dictionary<TokenType, PrefixParselet> _v) { get()->_prefixParselets = _v; }
-inline Dictionary<TokenType, InfixParselet> Parser::_infixParselets() { return get()->_infixParselets; }
+inline Dictionary<TokenType, InfixParselet>& Parser::_infixParselets() { return get()->_infixParselets; }
 inline void Parser::set__infixParselets(Dictionary<TokenType, InfixParselet> _v) { get()->_infixParselets = _v; }
 inline void Parser::RegisterParselets() { return get()->RegisterParselets(); }
 inline void Parser::RegisterPrefix(TokenType type,PrefixParselet parselet) { return get()->RegisterPrefix(type, parselet); }

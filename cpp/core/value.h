@@ -316,6 +316,7 @@ typedef struct Value {
     static Value one;            // 1
     static Value emptyString;    // ""
     static Value magicIsA;       // "__isa"
+    static int   magicIsAHash;   // Hash(magicIsA), for GCMap::TryGetH
     static Value keyString;      // "key"
     static Value valueString;    // "value"
     static Value implicitResult; // "_"

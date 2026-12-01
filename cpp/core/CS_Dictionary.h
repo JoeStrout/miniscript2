@@ -129,8 +129,13 @@ class DictionaryStorage {
 
 	int findEntry(const TKey& key) const {
 		if (buckets.empty()) return -1;
+		return findEntryH(key, Hash(key));
+	}
 
-		int hashCode = Hash(key);
+	// findEntry, given hashCode == Hash(key) already computed by the caller.
+	int findEntryH(const TKey& key, int hashCode) const {
+		if (buckets.empty()) return -1;
+
 		int capacity = static_cast<int>(buckets.size());
 		int bucket = hashCode % capacity;
 
@@ -278,6 +283,19 @@ public:
 	bool TryGetValue(const TKey& key, TValue* value) const {
 		if (!data) return false;
 		int index = data->findEntry(key);
+		if (index >= 0) {
+			*value = data->entries[index].value;
+			return true;
+		}
+		return false;
+	}
+
+	// TryGetValue, given hashCode == Hash(key) already computed by the caller:
+	// for a caller that looks the same key up in several dictionaries (e.g.
+	// walking an __isa chain), so it hashes the key only once.
+	bool TryGetValueH(const TKey& key, int hashCode, TValue* value) const {
+		if (!data) return false;
+		int index = data->findEntryH(key, hashCode);
 		if (index >= 0) {
 			*value = data->entries[index].value;
 			return true;

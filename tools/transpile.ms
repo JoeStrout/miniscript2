@@ -349,10 +349,22 @@ Transpiler.prevStates = []		// stack of previous states (see pushState/popState)
 Transpiler.nextMethodInline = false  // if true, next method should be inlined
 Transpiler.inVmCase = 1			// > 0 when in a VM dispatch case block
 
+Transpiler.delegateNames = null	// set of delegate type names (map: name -> true)
+
 Transpiler.Make = function
 	noob = new Transpiler
 	noob.allClasses = coreClassInfo.all
+	noob.delegateNames = {}
 	return noob
+end function
+
+Transpiler.isRefType = function(type)
+	// Return whether the given C# type is a reference type that becomes, in C++,
+	// something costly to copy: a wrapper class or core class (String, List,
+	// Dictionary...), which copies a shared_ptr, or a delegate (std::function).
+	if self.delegateNames.hasIndex(type) then return true
+	cls = self.findClass(type)
+	return cls != null and cls.type == ClassType.CLASS
 end function
 
 Transpiler.sourceName = function; return file.name(self.sourcePath); end function
@@ -361,7 +373,7 @@ Transpiler.assert = function(condition, message)
 	if condition then return
 	print "Assert failed: " + message
 	if self.line != null then print "on line: " + self.line.full
-	exit
+	exit 1
 end function
 
 // Transpiler.match: match the given pattern against our current line; if found,
@@ -498,10 +510,10 @@ Transpiler.transformStatement = function(trimmedLine)
 	summarize = function(obj)
 		if obj == null then return "<null>"
 		if not (obj isa map) or not obj.hasOrInherits("summary") then
-			print "WTF?!?"
+			print "WTF?!?"  // (this should literally never happen)
 			print obj
 			print stackTrace
-			exit
+			exit 1
 		end if
 		return obj.summary
 	end function
@@ -732,6 +744,13 @@ Transpiler.transformParams = function(paramStr)
 	// Fix up any language transformations needed for the given parameters string.
 	result = []
 	for part in splitParams(paramStr)
+		m = part.match("in ≤type:w≥ ≤whatever≥")
+		if m then
+			// C# `in` (read-only by-reference) parameter: pass by const reference,
+			// avoiding a copy (and, for wrapper types, a refcount increment/decrement).
+			result.push "const ≤type≥& ≤whatever≥".fill(m)
+			continue
+		end if
 		m = part.match("out ≤type:w≥ ≤whatever≥")
 		if not m then m = part.match("ref ≤type:w≥ ≤whatever≥")
 		if m then
@@ -753,6 +772,14 @@ Transpiler.parseParams = function(paramStr)
 	for part in splitParams(paramStr)
 		m = part.match("≤type:w≥")
 		if m then continue  // unnamed (because unused) parameter
+		// read-only reference (`in`) parameters: in C++ these are const references,
+		// so they're used exactly like ordinary parameters
+		m = part.match("in ≤type:w≥ ≤name:w≥ = ≤value≥")
+		if not m then m = part.match("in ≤type:w≥ ≤name:w≥")
+		if m then
+			result.push VariableInfo.Make(m.name, m.type, Scope.LOCAL)
+			continue
+		end if
 		// standard parameters
 		m = part.match("≤type:w≥ ≤name:w≥ = ≤value≥")
 		if not m then m = part.match("≤type:w≥ ≤name:w≥=≤value≥")
@@ -780,6 +807,17 @@ Transpiler.parseParams = function(paramStr)
 		end if
 	end for
 	return result
+end function
+
+Transpiler.setGetterType = function
+	// Set self.m.rtype, the return type of the wrapper getter for the field
+	// matched in self.m.  For reference types (see isRefType), the getter returns
+	// a reference to the field in storage, so that reading it costs no copy.
+	// (The reference lives only within the expression that calls the getter.)
+	self.m.rtype = self.m.type
+	if self.isRefType(self.m.type) and not self.line.trimmed.contains(self.m.type + "[] ") then
+		self.m.rtype += "&"
+	end if
 end function
 
 Transpiler.stripDefaultArgs = function
@@ -978,6 +1016,11 @@ Transpiler.prepareRefClass = function
 	// add any pre-class comments
 	self.curClass.wrapperLines += self.preLines; self.preLines = []
 	
+	// Wrapper methods are const (see updateStateCLASS), except when the class
+	// implements an interface: then the wrapper overrides the interface's
+	// (non-const) pure virtual methods, and so must match them.
+	if baseIsInterface then self.curClass.wrapperConst = "" else self.curClass.wrapperConst = " const"
+	
 	// prepare the wrapper class
 	if baseClass and not baseIsInterface then
 		// With a (true) base class, we don't need to declare the storage pointer; and our
@@ -1098,6 +1141,12 @@ Transpiler.updateStateCLASS = function
 	line = self.line
 	comment = self.line.comment
 	
+	// Wrapper methods are const: a wrapper is a handle, and constness of the
+	// handle says nothing about the storage it points to (like T* const).  This
+	// lets them be called on a const reference (e.g. an `in` parameter).
+	wc = " const"
+	if self.curClass.hasIndex("wrapperConst") then wc = self.curClass.wrapperConst
+	
 	if comment.startsWith("// CPP: ") then
 		self.curClass.defLines.push line.indentation + comment[8:]
 		return
@@ -1117,7 +1166,7 @@ Transpiler.updateStateCLASS = function
 			self.curClass.wrapperLines.push line.indentation + comment[14:]
 		else
 			print "ERROR: H_WRAPPER comment when not in a class"
-			exit
+			exit 1
 		end if
 		return
 	end if
@@ -1164,8 +1213,8 @@ Transpiler.updateStateCLASS = function
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: static const ≤type≥ ≤name≥;")
 				self.curClass.defLines.push self.fill("const ≤type≥ ≤className≥Storage::≤name≥ = ≤value≥;")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥();")
-				self.curClass.inlineLines.push  self.fill("inline ≤type≥ ≤className≥::≤name≥() { return get()->≤name≥; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥()" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline ≤type≥ ≤className≥::≤name≥()" + wc + " { return get()->≤name≥; }")
 			else
 				self.curClass.declLines.push self.fill("	≤scope≥: static const ≤type≥ ≤name≥;")
 				self.curClass.defLines.push self.fill("const ≤type≥ ≤className≥::≤name≥ = ≤value≥;")
@@ -1175,7 +1224,7 @@ Transpiler.updateStateCLASS = function
 				print "line: " + self.line.trimmed
 				print "name not found in: " + self.m
 				print stackTrace.join(char(10))
-				exit
+				exit 1
 			end if
 			if self.gatherMode then self.curClass.fields.push VariableInfo.Make(self.m.name, self.m.type, self.m.scope, true)
 
@@ -1186,6 +1235,7 @@ Transpiler.updateStateCLASS = function
 			  self.match("≤scope:w≥ ≤type:w≥[] ≤name:w≥;") then
 			self.m.dec = "≤scope≥: ≤type≥ ≤name≥".fill(self.m)
 			if line.trimmed.contains(self.m.type + "[] ") then self.m.dec += "[]"
+			self.setGetterType
 			if self.m.hasIndex("expr") then
 				exprm = self.m.expr.match("new ≤type≥(≤params≥)")
 				if exprm then
@@ -1197,10 +1247,10 @@ Transpiler.updateStateCLASS = function
 			end if
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤dec≥;")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥();")
-				self.curClass.inlineLines.push  self.fill("inline ≤type≥ ≤className≥::≤name≥() { return get()->≤name≥; }")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: void set_≤name≥(≤type≥ _v);")
-				self.curClass.inlineLines.push  self.fill("inline void ≤className≥::set_≤name≥(≤type≥ _v) { get()->≤name≥ = _v; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤rtype≥ ≤name≥()" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline ≤rtype≥ ≤className≥::≤name≥()" + wc + " { return get()->≤name≥; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: void set_≤name≥(≤type≥ _v)" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline void ≤className≥::set_≤name≥(≤type≥ _v)" + wc + " { get()->≤name≥ = _v; }")
 			else
 				self.curClass.declLines.push self.fill("	≤dec≥;")
 			end if
@@ -1209,13 +1259,14 @@ Transpiler.updateStateCLASS = function
 		// static field with default value
 		else if self.match("≤scope:w≥ static ≤type:w≥ ≤name:w≥ = ≤value≥;") then
 			self.m.value = self.transformStatement(self.m.value)
+			self.setGetterType
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: static ≤type≥ ≤name≥;")
 				self.curClass.defLines.push self.fill("≤type≥ ≤className≥Storage::≤name≥ = ≤value≥;")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥();")
-				self.curClass.inlineLines.push  self.fill("inline ≤type≥ ≤className≥::≤name≥() { return get()->≤name≥; }")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: void set_≤name≥(≤type≥ _v);")
-				self.curClass.inlineLines.push  self.fill("inline void ≤className≥::set_≤name≥(≤type≥ _v) { get()->≤name≥ = _v; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤rtype≥ ≤name≥()" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline ≤rtype≥ ≤className≥::≤name≥()" + wc + " { return get()->≤name≥; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: void set_≤name≥(≤type≥ _v)" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline void ≤className≥::set_≤name≥(≤type≥ _v)" + wc + " { get()->≤name≥ = _v; }")
 			else
 				self.curClass.declLines.push self.fill("	≤scope≥: static ≤type≥ ≤name≥;")
 				self.curClass.defLines.push self.fill("≤type≥ ≤className≥::≤name≥ = ≤value≥;")
@@ -1224,13 +1275,14 @@ Transpiler.updateStateCLASS = function
 
 		// thread-local static field
 		else if self.match("[ThreadStatic] ≤scope:w≥ static ≤type:w≥ ≤name:w≥;") then
+			self.setGetterType
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: thread_local static ≤type≥ ≤name≥;")
 				self.curClass.defLines.push self.fill("	thread_local ≤type≥ ≤className≥Storage::≤name≥;")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥();")
-				self.curClass.inlineLines.push  self.fill("inline ≤type≥ ≤className≥::≤name≥() { return get()->≤name≥; }")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: void set_≤name≥(≤type≥ _v);")
-				self.curClass.inlineLines.push  self.fill("inline void ≤className≥::set_≤name≥(≤type≥ _v) { get()->≤name≥ = _v; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤rtype≥ ≤name≥()" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline ≤rtype≥ ≤className≥::≤name≥()" + wc + " { return get()->≤name≥; }")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: void set_≤name≥(≤type≥ _v)" + wc + ";")
+				self.curClass.inlineLines.push  self.fill("inline void ≤className≥::set_≤name≥(≤type≥ _v)" + wc + " { get()->≤name≥ = _v; }")
 			else
 				self.curClass.declLines.push self.fill("	≤scope≥: thread_only static ≤type≥ ≤name≥;")
 				self.curClass.defLines.push self.fill("≤type≥ ≤className≥::≤name≥ = ≤value≥;")
@@ -1293,7 +1345,9 @@ Transpiler.updateStateCLASS = function
 			end if
 			
 		// static method
-		else if self.match("≤scope:w≥ static ≤type:w≥ ≤name:w≥(≤params≥) {") then
+		else if self.match("≤scope:w≥ static ≤type:w≥ ≤name:w≥(≤params≥) {") or
+				self.match("≤scope:w≥ static ref ≤type:w≥ ≤name:w≥(≤params≥) {") then
+			if line.trimmed.split("(")[0].contains(" ref ") then self.m.type += "&"
 			self.enterState State.METHOD
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: static ≤type≥ ≤name≥(≤params≥);")
@@ -1329,15 +1383,15 @@ Transpiler.updateStateCLASS = function
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥(≤params≥);")
 				if comment.contains("NO_INLINE") then
-					self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥(≤params≥);")
+					self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥(≤params≥)" + wc + ";")
 					self.stripDefaultArgs
 					self.curClass.defLines.push self.fill(
-					  "≤type≥ ≤className≥::≤name≥(≤params≥) { return get()->≤name≥(≤args≥); }")
+					  "≤type≥ ≤className≥::≤name≥(≤params≥)" + wc + " { return get()->≤name≥(≤args≥); }")
 				else
-					self.curClass.wrapperLines.push self.fill("	≤scope≥: inline ≤type≥ ≤name≥(≤params≥);")
+					self.curClass.wrapperLines.push self.fill("	≤scope≥: inline ≤type≥ ≤name≥(≤params≥)" + wc + ";")
 					self.stripDefaultArgs
 					self.curClass.inlineLines.push self.fill(
-					  "inline ≤type≥ ≤className≥::≤name≥(≤params≥) { return get()->≤name≥(≤args≥); }")
+					  "inline ≤type≥ ≤className≥::≤name≥(≤params≥)" + wc + " { return get()->≤name≥(≤args≥); }")
 				end if
 				self.curClass.methodLines.push self.fill("≤inline≥≤type≥ ≤className≥Storage::≤name≥(≤params≥) {")
 			else
@@ -1353,10 +1407,10 @@ Transpiler.updateStateCLASS = function
 			self.enterState State.METHOD
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: virtual ≤type≥ ≤name≥(≤params≥);")
-				self.curClass.wrapperLines.push self.fill("	≤scope≥: inline virtual ≤type≥ ≤name≥(≤params≥);")
+				self.curClass.wrapperLines.push self.fill("	≤scope≥: inline virtual ≤type≥ ≤name≥(≤params≥)" + wc + ";")
 				self.stripDefaultArgs
 				self.curClass.inlineLines.push self.fill(
-				  "inline ≤type≥ ≤className≥::≤name≥(≤params≥) { return get()->≤name≥(≤args≥); }")
+				  "inline ≤type≥ ≤className≥::≤name≥(≤params≥)" + wc + " { return get()->≤name≥(≤args≥); }")
 				self.curClass.methodLines.push self.fill("≤inline≥≤type≥ ≤className≥Storage::≤name≥(≤params≥) {")
 			else
 				self.curClass.declLines.push self.fill("	≤scope≥: virtual ≤type≥ ≤name≥(≤params≥);")
@@ -1375,13 +1429,13 @@ Transpiler.updateStateCLASS = function
 		// struct, calling through to the storage, where it may be overridden.
 		else if self.match("≤scope:w≥ abstract ≤type:w≥ ≤name:w≥(≤params≥);") then
 			self.assert self.curClass.type == ClassType.CLASS
-			self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥(≤params≥);")
+			self.curClass.wrapperLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥(≤params≥)" + wc + ";")
 			self.curClass.storageLines.push self.fill("	≤scope≥: virtual ≤type≥ ≤name≥(≤params≥) = 0;")
 			// Also todo: strip defaults but NOT types, for use in implementation;
 			// we'll need that in several places here (anywhere we have a method body).
 			self.stripDefaultArgs
 			self.curClass.inlineLines.push self.fill(
-			  "inline ≤type≥ ≤className≥::≤name≥(≤params≥) { return get()->≤name≥(≤args≥); }")
+			  "inline ≤type≥ ≤className≥::≤name≥(≤params≥)" + wc + " { return get()->≤name≥(≤args≥); }")
 			if self.gatherMode then self.curClass.methods.push MethodInfo.Make(self.m.name)
 
 		// override method
@@ -1390,7 +1444,7 @@ Transpiler.updateStateCLASS = function
 			if self.curClass.type == ClassType.CLASS then
 				self.curClass.storageLines.push self.fill("	≤scope≥: ≤type≥ ≤name≥(≤params≥);")
 				self.curClass.wrapperLines.push self.fill(
-				  "	≤scope≥: ≤type≥ ≤name≥(≤params≥) { return get()->≤name≥(≤args≥); }")
+				  "	≤scope≥: ≤type≥ ≤name≥(≤params≥)" + wc + " { return get()->≤name≥(≤args≥); }")
 				self.stripDefaultArgs
 				self.curClass.methodLines.push self.fill("≤inline≥≤type≥ ≤className≥Storage::≤name≥(≤params≥) {")
 			else
@@ -1562,7 +1616,7 @@ Transpiler.updateStateMETHOD = function
 		// of some single-line `if` or whatever.  So this is an error that should
 		// be fixed in the C# code, by putting the `break;` on its own line.
 		print "ERROR: `break` detected in a VM_CASE block, not on its own line."
-		exit
+		exit 1
 	end if
 	
 	// otherwise, apply standard transformations, then write out
@@ -1674,6 +1728,11 @@ Transpiler.processLine = function(line)
 	comment = self.line.comment
 	if debugMode then debugPrint "[≤state≥] ≤line≥ ≤comment≥".fill(locals)
 	
+	// Note delegate types (usually declared with a CPP: comment, and so
+	// otherwise invisible to us), so isRefType can recognize them.
+	dm = line.match("≤scope:w≥ delegate ≤type:w≥ ≤name:w≥(≤params≥);")
+	if dm then self.delegateNames[dm.name] = true
+	
 	// Check for special control comments
 	if comment == "//*** BEGIN CS_ONLY ***" then
 		self.pushState State.CS_ONLY
@@ -1740,7 +1799,7 @@ runUnitTests = function
 		print "UNIT TEST FAILED."
 		print "EXPECTED: " + expected
 		print "  ACTUAL: " + actual
-		exit
+		exit 1
 	end function
 
 	check "This is ""a quoted"" test".splitQuoted,

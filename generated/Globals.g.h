@@ -228,22 +228,22 @@ struct Globals {
 	friend bool IsNull(const Globals& inst) { return inst.storage == nullptr; }
 	private: GlobalsStorage* get() const;
 
-	private: List<Value> _names(); // slot -> name (set once, never cleared)
-	private: void set__names(List<Value> _v); // slot -> name (set once, never cleared)
-	private: List<Value> _values(); // slot -> value, or Value.Unassigned
-	private: void set__values(List<Value> _v); // slot -> value, or Value.Unassigned
-	private: Dictionary<Value, Int32> _index(); // name -> slot
-	private: void set__index(Dictionary<Value, Int32> _v); // name -> slot
-	private: Int64 _id(); // generation; see Id()
-	private: void set__id(Int64 _v); // generation; see Id()
-	private: Int32 _assignedCount(); // slots currently holding a value
-	private: void set__assignedCount(Int32 _v); // slots currently holding a value
-	private: Value _mapValue(); // the `globals` map viewing this table
-	private: void set__mapValue(Value _v); // the `globals` map viewing this table
-	private: List<Value> _perProgram();
-	private: void set__perProgram(List<Value> _v);
-	private: Int64 _lastId();
-	private: void set__lastId(Int64 _v);
+	private: List<Value>& _names() const; // slot -> name (set once, never cleared)
+	private: void set__names(List<Value> _v) const; // slot -> name (set once, never cleared)
+	private: List<Value>& _values() const; // slot -> value, or Value.Unassigned
+	private: void set__values(List<Value> _v) const; // slot -> value, or Value.Unassigned
+	private: Dictionary<Value, Int32>& _index() const; // name -> slot
+	private: void set__index(Dictionary<Value, Int32> _v) const; // name -> slot
+	private: Int64 _id() const; // generation; see Id()
+	private: void set__id(Int64 _v) const; // generation; see Id()
+	private: Int32 _assignedCount() const; // slots currently holding a value
+	private: void set__assignedCount(Int32 _v) const; // slots currently holding a value
+	private: Value _mapValue() const; // the `globals` map viewing this table
+	private: void set__mapValue(Value _v) const; // the `globals` map viewing this table
+	private: List<Value>& _perProgram() const;
+	private: void set__perProgram(List<Value> _v) const;
+	private: Int64 _lastId() const;
+	private: void set__lastId(Int64 _v) const;
 
 	// This program's PerProgram values (see PerProgram.cs), indexed by each
 	// PerProgram's index; null where not built yet.  These include the
@@ -284,26 +284,26 @@ struct Globals {
 	// orphaned from the map's side.  Release() drops the root.
 	// TODO(stage 3): the owning VM should mark this instead, so that discarding
 	// a Globals (as the `reset` intrinsic will) reclaims it.
-	public: inline void AttachMap(Value mapValue);
+	public: inline void AttachMap(Value mapValue) const;
 
 	// Drop the GC root on the map view.  After this the Globals must not be
 	// used again unless something else keeps the map alive.
-	public: inline void Release();
+	public: inline void Release() const;
 
 	// ── Identity and size ─────────────────────────────────────────────────────
 
-	public: inline Int64 Id();
+	public: inline Int64 Id() const;
 
 	// The `globals` map: an ordinary MiniScript map whose entire storage is this
 	// table.  There is no second tier -- every entry is a slot.
-	public: inline Value AsMap();
+	public: inline Value AsMap() const;
 
 	// Total slots ever created, including unassigned ones.  This is the bound
 	// for slot iteration, NOT the number of globals; use Count() for that.
-	public: inline Int32 SlotCount();
+	public: inline Int32 SlotCount() const;
 
 	// Number of globals currently bound (what `globals.len` reports).
-	public: inline Int32 Count();
+	public: inline Int32 Count() const;
 
 	// ── Slot access ───────────────────────────────────────────────────────────
 
@@ -312,27 +312,27 @@ struct Globals {
 	// bring it into existence as a global -- reading it still fails.  This is
 	// what lets compiled code resolve all of a function's global references up
 	// front, including names it may never reach.
-	public: inline Int32 Resolve(Value name);
+	public: inline Int32 Resolve(Value name) const;
 
 	// The slot for the given name, or -1 if the name has never been seen.
 	// Does not create anything.
-	public: inline Int32 Find(Value name);
+	public: inline Int32 Find(Value name) const;
 
 	// The value in a slot, or Unassigned.  Callers on the read path must test
 	// IsUnassigned() and treat it as "not found" -- it must never be handed to
 	// user code.
-	public: inline Value ValueAtSlot(Int32 slot);
+	public: inline Value ValueAtSlot(Int32 slot) const;
 
 	// The name a slot is bound to.  Always valid for a slot that exists, even
 	// when the slot is unassigned (names are set once and never cleared).
-	public: inline Value NameAtSlot(Int32 slot);
+	public: inline Value NameAtSlot(Int32 slot) const;
 
 	// Store into a slot, keeping the assigned-count in step.  Storing
 	// Unassigned here is how a global is removed.
-	public: inline void SetSlot(Int32 slot, Value value);
+	public: inline void SetSlot(Int32 slot, Value value) const;
 
 	// True if the slot exists and currently holds a value.
-	public: inline Boolean SlotIsAssigned(Int32 slot);
+	public: inline Boolean SlotIsAssigned(Int32 slot) const;
 
 	// Resolve a function's global-reference table against this namespace, so its
 	// GLOADC/GLOADV/GSTORE operands become direct slot indices.  Every name the
@@ -344,53 +344,53 @@ struct Globals {
 	// so Id does not change and this runs once per function per namespace.  It
 	// lives here rather than on FuncDef because Globals.g.h already sees
 	// FuncDef.g.h, and the reverse would be a cycle.
-	public: inline void ResolveRefs(FuncDef func);
+	public: inline void ResolveRefs(FuncDef func) const;
 
 	// ── Map backing hooks (called by GCMap; see cs/GCItems.cs) ────────────────
 
-	public: inline Boolean TryGet(Value key, Value* value);
+	public: inline Boolean TryGet(Value key, Value* value) const;
 
-	public: inline void Set(Value key, Value value);
+	public: inline void Set(Value key, Value value) const;
 
 	// Unbind a name.  The slot survives -- cached slot indices stay valid and a
 	// later re-assignment reuses it -- so only distinct names ever used consume
 	// slots, and remove/re-add is free.
-	public: inline Boolean Remove(Value key);
+	public: inline Boolean Remove(Value key) const;
 
-	public: inline Boolean HasKey(Value key);
+	public: inline Boolean HasKey(Value key) const;
 
 	// Unbind everything, keeping the slots (and therefore every cached slot
 	// index, and this object's Id).
-	public: inline void Clear();
+	public: inline void Clear() const;
 
 	// ── PerProgram values ─────────────────────────────────────────────────────
 
 	// The value stored for the PerProgram with the given index, or null if
 	// none has been built.  Use PerProgram.Get rather than calling this directly.
-	public: inline Value PerProgramValue(Int32 index);
+	public: inline Value PerProgramValue(Int32 index) const;
 
-	public: inline void SetPerProgramValue(Int32 index, Value value);
+	public: inline void SetPerProgramValue(Int32 index, Value value) const;
 
 	// Discard every PerProgram value (including this program's type maps), so
 	// each is rebuilt on next use, undoing whatever scripts did to them.  Used
 	// by `reset`.  Code still holding one of the old values keeps it, but it is
 	// no longer the program's value.
-	public: inline void ResetPerProgramValues();
+	public: inline void ResetPerProgramValues() const;
 
 	// The display name of v if it is one of this program's PerProgram values
 	// and has one (as `list`, `file`, etc.), or null if not.
-	public: inline String PerProgramName(Value v);
+	public: inline String PerProgramName(Value v) const;
 
 	// Find the next assigned slot at or after startSlot, or -1 if there is
 	// none.  This is the iteration primitive behind `for k in globals`; unlike
 	// the Dictionary walk it replaces, it is O(1) per step.
-	public: inline Int32 NextAssignedSlot(Int32 startSlot);
+	public: inline Int32 NextAssignedSlot(Int32 startSlot) const;
 
 	// ── GC ────────────────────────────────────────────────────────────────────
 
 	// Mark every name and value held here.  Reached from GCMap.MarkChildren on
 	// the map view, which the owner marks (see the constructor's note).
-	public: inline void MarkChildren();
+	public: inline void MarkChildren() const;
 
 	// ── The Unassigned sentinel ───────────────────────────────────────────────
 
@@ -408,58 +408,58 @@ struct Globals {
 // INLINE METHODS
 
 inline GlobalsStorage* Globals::get() const { return static_cast<GlobalsStorage*>(storage.get()); }
-inline List<Value> Globals::_names() { return get()->_names; } // slot -> name (set once, never cleared)
-inline void Globals::set__names(List<Value> _v) { get()->_names = _v; } // slot -> name (set once, never cleared)
-inline List<Value> Globals::_values() { return get()->_values; } // slot -> value, or Value.Unassigned
-inline void Globals::set__values(List<Value> _v) { get()->_values = _v; } // slot -> value, or Value.Unassigned
-inline Dictionary<Value, Int32> Globals::_index() { return get()->_index; } // name -> slot
-inline void Globals::set__index(Dictionary<Value, Int32> _v) { get()->_index = _v; } // name -> slot
-inline Int64 Globals::_id() { return get()->_id; } // generation; see Id()
-inline void Globals::set__id(Int64 _v) { get()->_id = _v; } // generation; see Id()
-inline Int32 Globals::_assignedCount() { return get()->_assignedCount; } // slots currently holding a value
-inline void Globals::set__assignedCount(Int32 _v) { get()->_assignedCount = _v; } // slots currently holding a value
-inline Value Globals::_mapValue() { return get()->_mapValue; } // the `globals` map viewing this table
-inline void Globals::set__mapValue(Value _v) { get()->_mapValue = _v; } // the `globals` map viewing this table
-inline List<Value> Globals::_perProgram() { return get()->_perProgram; }
-inline void Globals::set__perProgram(List<Value> _v) { get()->_perProgram = _v; }
-inline Int64 Globals::_lastId() { return get()->_lastId; }
-inline void Globals::set__lastId(Int64 _v) { get()->_lastId = _v; }
-inline void Globals::AttachMap(Value mapValue) { return get()->AttachMap(mapValue); }
-inline void Globals::Release() { return get()->Release(); }
-inline Int64 Globals::Id() { return get()->Id(); }
+inline List<Value>& Globals::_names() const { return get()->_names; } // slot -> name (set once, never cleared)
+inline void Globals::set__names(List<Value> _v) const { get()->_names = _v; } // slot -> name (set once, never cleared)
+inline List<Value>& Globals::_values() const { return get()->_values; } // slot -> value, or Value.Unassigned
+inline void Globals::set__values(List<Value> _v) const { get()->_values = _v; } // slot -> value, or Value.Unassigned
+inline Dictionary<Value, Int32>& Globals::_index() const { return get()->_index; } // name -> slot
+inline void Globals::set__index(Dictionary<Value, Int32> _v) const { get()->_index = _v; } // name -> slot
+inline Int64 Globals::_id() const { return get()->_id; } // generation; see Id()
+inline void Globals::set__id(Int64 _v) const { get()->_id = _v; } // generation; see Id()
+inline Int32 Globals::_assignedCount() const { return get()->_assignedCount; } // slots currently holding a value
+inline void Globals::set__assignedCount(Int32 _v) const { get()->_assignedCount = _v; } // slots currently holding a value
+inline Value Globals::_mapValue() const { return get()->_mapValue; } // the `globals` map viewing this table
+inline void Globals::set__mapValue(Value _v) const { get()->_mapValue = _v; } // the `globals` map viewing this table
+inline List<Value>& Globals::_perProgram() const { return get()->_perProgram; }
+inline void Globals::set__perProgram(List<Value> _v) const { get()->_perProgram = _v; }
+inline Int64 Globals::_lastId() const { return get()->_lastId; }
+inline void Globals::set__lastId(Int64 _v) const { get()->_lastId = _v; }
+inline void Globals::AttachMap(Value mapValue) const { return get()->AttachMap(mapValue); }
+inline void Globals::Release() const { return get()->Release(); }
+inline Int64 Globals::Id() const { return get()->Id(); }
 inline Int64 GlobalsStorage::Id() {
 	return _id;
 }
-inline Value Globals::AsMap() { return get()->AsMap(); }
+inline Value Globals::AsMap() const { return get()->AsMap(); }
 inline Value GlobalsStorage::AsMap() {
 	return _mapValue;
 }
-inline Int32 Globals::SlotCount() { return get()->SlotCount(); }
+inline Int32 Globals::SlotCount() const { return get()->SlotCount(); }
 inline Int32 GlobalsStorage::SlotCount() {
 	return _names.Count();
 }
-inline Int32 Globals::Count() { return get()->Count(); }
+inline Int32 Globals::Count() const { return get()->Count(); }
 inline Int32 GlobalsStorage::Count() {
 	return _assignedCount;
 }
-inline Int32 Globals::Resolve(Value name) { return get()->Resolve(name); }
-inline Int32 Globals::Find(Value name) { return get()->Find(name); }
+inline Int32 Globals::Resolve(Value name) const { return get()->Resolve(name); }
+inline Int32 Globals::Find(Value name) const { return get()->Find(name); }
 inline Int32 GlobalsStorage::Find(Value name) {
 	Int32 slot;
 	if (_index.TryGetValue(name, &slot)) return slot;
 	return -1;
 }
-inline Value Globals::ValueAtSlot(Int32 slot) { return get()->ValueAtSlot(slot); }
+inline Value Globals::ValueAtSlot(Int32 slot) const { return get()->ValueAtSlot(slot); }
 inline Value GlobalsStorage::ValueAtSlot(Int32 slot) {
 	if (slot < 0 || slot >= _values.Count()) return Value::Unassigned;
 	return _values[slot];
 }
-inline Value Globals::NameAtSlot(Int32 slot) { return get()->NameAtSlot(slot); }
+inline Value Globals::NameAtSlot(Int32 slot) const { return get()->NameAtSlot(slot); }
 inline Value GlobalsStorage::NameAtSlot(Int32 slot) {
 	if (slot < 0 || slot >= _names.Count()) return Value::Null;
 	return _names[slot];
 }
-inline void Globals::SetSlot(Int32 slot,Value value) { return get()->SetSlot(slot, value); }
+inline void Globals::SetSlot(Int32 slot,Value value) const { return get()->SetSlot(slot, value); }
 inline void GlobalsStorage::SetSlot(Int32 slot,Value value) {
 	if (slot < 0 || slot >= _values.Count()) return;
 	Boolean wasAssigned = !_values[slot].IsUnassigned();
@@ -468,22 +468,22 @@ inline void GlobalsStorage::SetSlot(Int32 slot,Value value) {
 	if (wasAssigned && !nowAssigned) _assignedCount--;
 	if (!wasAssigned && nowAssigned) _assignedCount++;
 }
-inline Boolean Globals::SlotIsAssigned(Int32 slot) { return get()->SlotIsAssigned(slot); }
+inline Boolean Globals::SlotIsAssigned(Int32 slot) const { return get()->SlotIsAssigned(slot); }
 inline Boolean GlobalsStorage::SlotIsAssigned(Int32 slot) {
 	if (slot < 0 || slot >= _values.Count()) return Boolean(false);
 	return !_values[slot].IsUnassigned();
 }
-inline void Globals::ResolveRefs(FuncDef func) { return get()->ResolveRefs(func); }
-inline Boolean Globals::TryGet(Value key,Value* value) { return get()->TryGet(key, value); }
-inline void Globals::Set(Value key,Value value) { return get()->Set(key, value); }
-inline Boolean Globals::Remove(Value key) { return get()->Remove(key); }
-inline Boolean Globals::HasKey(Value key) { return get()->HasKey(key); }
-inline void Globals::Clear() { return get()->Clear(); }
-inline Value Globals::PerProgramValue(Int32 index) { return get()->PerProgramValue(index); }
-inline void Globals::SetPerProgramValue(Int32 index,Value value) { return get()->SetPerProgramValue(index, value); }
-inline void Globals::ResetPerProgramValues() { return get()->ResetPerProgramValues(); }
-inline String Globals::PerProgramName(Value v) { return get()->PerProgramName(v); }
-inline Int32 Globals::NextAssignedSlot(Int32 startSlot) { return get()->NextAssignedSlot(startSlot); }
-inline void Globals::MarkChildren() { return get()->MarkChildren(); }
+inline void Globals::ResolveRefs(FuncDef func) const { return get()->ResolveRefs(func); }
+inline Boolean Globals::TryGet(Value key,Value* value) const { return get()->TryGet(key, value); }
+inline void Globals::Set(Value key,Value value) const { return get()->Set(key, value); }
+inline Boolean Globals::Remove(Value key) const { return get()->Remove(key); }
+inline Boolean Globals::HasKey(Value key) const { return get()->HasKey(key); }
+inline void Globals::Clear() const { return get()->Clear(); }
+inline Value Globals::PerProgramValue(Int32 index) const { return get()->PerProgramValue(index); }
+inline void Globals::SetPerProgramValue(Int32 index,Value value) const { return get()->SetPerProgramValue(index, value); }
+inline void Globals::ResetPerProgramValues() const { return get()->ResetPerProgramValues(); }
+inline String Globals::PerProgramName(Value v) const { return get()->PerProgramName(v); }
+inline Int32 Globals::NextAssignedSlot(Int32 startSlot) const { return get()->NextAssignedSlot(startSlot); }
+inline void Globals::MarkChildren() const { return get()->MarkChildren(); }
 
 } // end of namespace MiniScript

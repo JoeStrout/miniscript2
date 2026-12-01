@@ -37,6 +37,9 @@ Int32 GCManager::_ticksSinceCollect = 0;
 Double GCManager::GCAllocGrowthFactor = 1.0;
 Int32 GCManager::GCMinAllocsBeforeCollect = 100000;
 Int32 GCManager::_inUseAfterCollect = 0;
+Int32 GCManager::GCInternMinForFullCollect = 50000;
+Double GCManager::GCInternGrowthForFullCollect = 2.0;
+Int32 GCManager::_internedAfterFullCollect = 0;
 List<Value> GCManager::_roots = nullptr;
 List<MarkCallback> GCManager::_markCallbackFns = nullptr;
 List<object> GCManager::_markCallbackData = nullptr;
@@ -172,6 +175,14 @@ void GCManager::FullCollectGarbage() {
 void GCManager::MaybeCollect(Boolean encouraged ) {
 	if (!encouraged) _ticksSinceCollect++;
 
+	// Interned strings: a full collection, rarely (see GCInternMinForFullCollect).
+	Int32 interned = InternedStrings.LiveCount();
+	if (interned >= GCInternMinForFullCollect
+			&& interned >= _internedAfterFullCollect * GCInternGrowthForFullCollect) {
+		FullCollectGarbage();
+		return;
+	}
+
 	// Allocation volume.  Only Sweep frees slots, so the growth in slots in
 	// use since the last collection is exactly what has been allocated since.
 	Int32 allowance = (Int32)(_inUseAfterCollect * GCAllocGrowthFactor);
@@ -255,6 +266,7 @@ void GCManager::CollectGarbageInternal(Boolean includeInterned) {
 	if (includeInterned) SweepInternTable();
 
 	_inUseAfterCollect = InUseCount();
+	if (includeInterned) _internedAfterFullCollect = InternedStrings.LiveCount();
 }
 void GCManager::SweepInternTable() {
 	List<String> dead =  List<String>::New();

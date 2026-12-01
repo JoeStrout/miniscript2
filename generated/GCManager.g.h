@@ -64,6 +64,9 @@ class GCManager {
 	public: static Double GCAllocGrowthFactor;
 	public: static Int32 GCMinAllocsBeforeCollect;
 	private: static Int32 _inUseAfterCollect;
+	public: static Int32 GCInternMinForFullCollect;
+	public: static Double GCInternGrowthForFullCollect;
+	private: static Int32 _internedAfterFullCollect;
 	private: static List<Value> _roots;
 	private: static List<MarkCallback> _markCallbackFns;
 	private: static List<object> _markCallbackData;
@@ -112,6 +115,17 @@ class GCManager {
 
 	// Objects in use (not counting interned strings) just after the last
 	// collection.
+
+	// ── Full-collection trigger ──────────────────────────────────────────────
+	// Interned strings are freed only by a full collection, so a script that
+	// keeps making new short strings (a frame counter, a score label) would
+	// otherwise grow without limit.  MaybeCollect does a full collection when
+	// the interned set has both reached GCInternMinForFullCollect strings and
+	// grown by GCInternGrowthForFullCollect times its size just after the last
+	// full collection.  Both are deliberately conservative: an interned string
+	// costs a couple of hundred bytes, so 50,000 of them is about 10 MB.
+
+	// Interned strings in use just after the last full collection.
 
 	// ── Mark callbacks ───────────────────────────────────────────────────────
 	// Callback registered by a VM (or any other root provider) and invoked once
@@ -193,6 +207,9 @@ class GCManager {
 	//   Ticks -- GCIntervalTicks since the last collection, pulled earlier by
 	//   live handles.  This runs finalizers promptly for a script that allocates
 	//   little but holds scarce host resources.
+	// A third, rarer trigger makes the collection a full one, which also frees
+	// unused interned strings: the interned set has grown large, and much larger
+	// than it was after the last full collection (see GCInternMinForFullCollect).
 	// A collection is not O(live set).  Marking is, but clearing mark bits,
 	// marking retained items, and sweeping each walk every slot, and the sweep
 	// does real work for each dead object.  Collecting every frame would pay

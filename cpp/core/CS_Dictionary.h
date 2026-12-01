@@ -14,7 +14,11 @@
 // On resize, entries are copied in index order and holes are compacted,
 // preserving insertion order.  On remove, the entry is unlinked from its
 // bucket chain and marked as a hole (next = -2); freeCount tracks the
-// number of holes so that Count() returns count - freeCount.
+// number of holes so that Count() returns count - freeCount.  A hole's key
+// and value are reset at once, so a removed entry holds no memory.  When the
+// table fills up mostly with holes, resize compacts it at the same capacity
+// rather than doubling; otherwise a table with steady inserts and removes
+// (but few live entries) would double without limit.
 //
 // See also: value_map.c, which uses the same algorithm for the runtime
 // MiniScript map type (with GC-allocated arrays instead of std::vector).
@@ -96,7 +100,9 @@ class DictionaryStorage {
 
 	void resize() {
 		int oldCapacity = static_cast<int>(buckets.size());
-		int newCapacity = oldCapacity * 2;
+		// If at least half the used entries are holes, compacting alone brings
+		// the load down to 3/8 or less, so keep the capacity.
+		int newCapacity = (freeCount * 2 >= count) ? oldCapacity : oldCapacity * 2;
 		if (newCapacity < 4) newCapacity = 4;
 
 		std::vector<int> newBuckets(newCapacity, -1);
@@ -307,6 +313,8 @@ public:
 					data->entries[last].next = data->entries[i].next;
 				}
 				data->entries[i].next = -2;  // Mark as removed
+				data->entries[i].key = TKey();      // release what it held
+				data->entries[i].value = TValue();
 				data->freeCount++;
 				return true;
 			}
@@ -321,6 +329,12 @@ public:
 		int capacity = static_cast<int>(data->buckets.size());
 		for (int i = 0; i < capacity; i++) {
 			data->buckets[i] = -1;
+		}
+		// Release what the entries held (they are not reused until overwritten).
+		for (int i = 0; i < data->count; i++) {
+			data->entries[i].key = TKey();
+			data->entries[i].value = TValue();
+			data->entries[i].next = -1;
 		}
 		data->count = 0;
 		data->freeCount = 0;

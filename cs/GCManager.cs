@@ -116,6 +116,20 @@ public static class GCManager {
 	// collection.
 	private static Int32 _inUseAfterCollect = 0;
 
+	// ── Full-collection trigger ──────────────────────────────────────────────
+	// Interned strings are freed only by a full collection, so a script that
+	// keeps making new short strings (a frame counter, a score label) would
+	// otherwise grow without limit.  MaybeCollect does a full collection when
+	// the interned set has both reached GCInternMinForFullCollect strings and
+	// grown by GCInternGrowthForFullCollect times its size just after the last
+	// full collection.  Both are deliberately conservative: an interned string
+	// costs a couple of hundred bytes, so 50,000 of them is about 10 MB.
+	public static Int32 GCInternMinForFullCollect = 50000;
+	public static Double GCInternGrowthForFullCollect = 2.0;
+
+	// Interned strings in use just after the last full collection.
+	private static Int32 _internedAfterFullCollect = 0;
+
 	private static List<Value> _roots = null;
 
 	// ── Mark callbacks ───────────────────────────────────────────────────────
@@ -319,6 +333,10 @@ public static class GCManager {
 	//   live handles.  This runs finalizers promptly for a script that allocates
 	//   little but holds scarce host resources.
 	//
+	// A third, rarer trigger makes the collection a full one, which also frees
+	// unused interned strings: the interned set has grown large, and much larger
+	// than it was after the last full collection (see GCInternMinForFullCollect).
+	//
 	// A collection is not O(live set).  Marking is, but clearing mark bits,
 	// marking retained items, and sweeping each walk every slot, and the sweep
 	// does real work for each dead object.  Collecting every frame would pay
@@ -342,6 +360,14 @@ public static class GCManager {
 	// from there would fire far more often than the interval implies.
 	public static void MaybeCollect(Boolean encouraged = false) {
 		if (!encouraged) _ticksSinceCollect++;
+
+		// Interned strings: a full collection, rarely (see GCInternMinForFullCollect).
+		Int32 interned = InternedStrings.LiveCount();
+		if (interned >= GCInternMinForFullCollect
+				&& interned >= _internedAfterFullCollect * GCInternGrowthForFullCollect) {
+			FullCollectGarbage();
+			return;
+		}
 
 		// Allocation volume.  Only Sweep frees slots, so the growth in slots in
 		// use since the last collection is exactly what has been allocated since.
@@ -432,6 +458,7 @@ public static class GCManager {
 		if (includeInterned) SweepInternTable();
 
 		_inUseAfterCollect = InUseCount();
+		if (includeInterned) _internedAfterFullCollect = InternedStrings.LiveCount();
 	}
 
 	private static void SweepInternTable() {

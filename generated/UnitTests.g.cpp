@@ -1316,6 +1316,52 @@ Boolean UnitTests::TestGCAllocTrigger() {
 	if (!ok) IOHelper::Print("TestGCAllocTrigger FAILED");
 	return ok;
 }
+Boolean UnitTests::TestGCInternTrigger() {
+	Boolean ok = Boolean(true);
+	Int32 savedMin = GCManager::GCInternMinForFullCollect;
+	Double savedGrowth = GCManager::GCInternGrowthForFullCollect;
+	GCManager::GCInternGrowthForFullCollect = 2.0;
+
+	// Keep 300 interned strings alive, so the baseline after a full
+	// collection is at least that.  (The full collection also restarts the
+	// tick clock, so only the intern trigger can fire below.)
+	Value keep = GCManager::NewList(300);
+	GCManager::AddRoot(keep);
+	for (Int32 i = 0; i < 300; i++) keep.Push(GCManager::InternString(StringUtils::Format("keep{0}", i)));
+	GCManager::FullCollectGarbage();
+	Int32 baseline = GCManager::InternedStrings.LiveCount();
+	ok = Assert(baseline >= 300, "kept interned strings should survive a full collection") && ok;
+	Int32 serial = 0;
+
+	// Past the minimum but not yet double the baseline: no full collection.
+	GCManager::GCInternMinForFullCollect = 10;
+	for (Int32 i = 0; i < baseline - 1; i++) GCManager::InternString(StringUtils::Format("tmp{0}", serial++));
+	GCManager::MaybeCollect(Boolean(true));
+	ok = Assert(GCManager::InternedStrings.LiveCount() == baseline * 2 - 1,
+		"MaybeCollect should not do a full collection before the interned set doubles") && ok;
+
+	// Double the baseline, but below the minimum: still none.
+	GCManager::GCInternMinForFullCollect = baseline * 2 + 100;
+	GCManager::InternString(StringUtils::Format("tmp{0}", serial++));
+	GCManager::MaybeCollect(Boolean(true));
+	ok = Assert(GCManager::InternedStrings.LiveCount() == baseline * 2,
+		"MaybeCollect should not do a full collection below the minimum") && ok;
+
+	// Both: a full collection frees the unused ones.
+	for (Int32 i = 0; i < 100; i++) GCManager::InternString(StringUtils::Format("tmp{0}", serial++));
+	GCManager::MaybeCollect(Boolean(true));
+	ok = Assert(GCManager::InternedStrings.LiveCount() == baseline,
+		StringUtils::Format("MaybeCollect should free unused interned strings ({0} left, expected {1})",
+			GCManager::InternedStrings.LiveCount(), baseline)) && ok;
+
+	GCManager::RemoveRoot(keep);
+	GCManager::GCInternMinForFullCollect = savedMin;
+	GCManager::GCInternGrowthForFullCollect = savedGrowth;
+	GCManager::FullCollectGarbage();
+
+	if (!ok) IOHelper::Print("TestGCInternTrigger FAILED");
+	return ok;
+}
 Boolean UnitTests::CheckMayReadVar(Parser parser,String input,String varName,Boolean expected) {
 	ASTNode ast = parser.Parse(input);
 	if (parser.HadError()) {
@@ -2322,7 +2368,8 @@ Boolean UnitTests::RunAll() {
 		&& TestRunTimeLimit()
 		&& TestGCHandle()
 		&& TestGCSlotTrim()
-		&& TestGCAllocTrigger();
+		&& TestGCAllocTrigger()
+		&& TestGCInternTrigger();
 }
 
 } // end of namespace MiniScript

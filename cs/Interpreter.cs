@@ -88,6 +88,13 @@ public class Interpreter {
 	// 
 	public Int32 MaxCallDepth = 100000;
 
+	// MemoryLimit: the most memory, in estimated bytes, that the program may
+	// use before it stops with an "out of memory" runtime error; 0 for no
+	// limit.  Applied to each VM this interpreter creates; to change the limit
+	// of an already-running program, set vm.MemoryLimit as well.  See
+	// VM.MemoryLimit.
+	public Int64 MemoryLimit = 0;
+
 	protected String source;
 	protected Parser parser;
 	protected List<FuncDef> compiledFunctions;
@@ -267,6 +274,7 @@ public class Interpreter {
 		vm = new VM();
 		vm.SetInterpreter(this);
 		vm.SetMaxCallDepth(MaxCallDepth);
+		vm.MemoryLimit = MemoryLimit;
 		vm.Reset(functions, GetGlobals());
 	}
 
@@ -317,6 +325,7 @@ public class Interpreter {
 		vm = new VM();
 		vm.SetInterpreter(this);
 		vm.SetMaxCallDepth(MaxCallDepth);
+		vm.MemoryLimit = MemoryLimit;
 		vm.Reset(compiledFunctions, GetGlobals());
 	}
 
@@ -536,6 +545,7 @@ public class Interpreter {
 		if (vm == null) vm = new VM();
 		vm.SetInterpreter(this);
 		vm.SetMaxCallDepth(MaxCallDepth);
+		vm.MemoryLimit = MemoryLimit;
 		vm.Reset(functions, GetGlobals());
 		_pendingSource = null;
 		_replHasImplicitOutput = hasImplicitOutput;

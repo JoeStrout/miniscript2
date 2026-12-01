@@ -67,6 +67,22 @@ class GCManager {
 	public: static Int32 GCInternMinForFullCollect;
 	public: static Double GCInternGrowthForFullCollect;
 	private: static Int32 _internedAfterFullCollect;
+	public: static const Int32 StringOverheadBytes; // plus one per byte (C++) or code unit (C#)
+	public: static const Int32 ListOverheadBytes;
+	public: static const Int32 ListItemBytes;
+	public: static const Int32 MapOverheadBytes;
+	public: static const Int32 MapEntryBytes;
+	public: static const Int32 ErrorBytes;
+	public: static const Int32 FuncRefBytes;
+	public: static const Int32 HandleOverheadBytes; // plus the bytes the host declares
+	public: static Int64 GCMinBytesBeforeCollect;
+	private: static Int64 _bytesSinceCollect;
+	private: static Int64 _liveBytes;
+	private: static Int64 _collectAllowance;
+	private: static Int64 _runHeadroom;
+	private: static Int64 _runHeadroomBase;
+	private: static Int64 _allocTrigger;
+	private: static Boolean _collectRequested;
 	private: static List<Value> _roots;
 	private: static List<MarkCallback> _markCallbackFns;
 	private: static List<object> _markCallbackData;
@@ -127,6 +143,40 @@ class GCManager {
 
 	// Interned strings in use just after the last full collection.
 
+	// ── Byte accounting ──────────────────────────────────────────────────────
+	// The GC estimates how many bytes objects occupy, two ways:
+	//   Allocated since the last collection: every object created or grown adds
+	//   its estimated size to a running counter (NoteAlloc).  This drives the
+	//   byte trigger below, so a script holding a few huge strings is collected
+	//   as promptly as one holding many small lists.  It is a static add, with no
+	//   per-VM work.
+	//   Live: each collection adds up the sizes of the objects it marks (each
+	//   GCSet keeps a MarkedBytes total).  A VM reads that total before and after
+	//   marking its own roots, which gives its memory use (VM.MemoryUsed) for a
+	//   per-VM limit (VM.MemoryLimit).  An object reachable from two VMs counts
+	//   only toward whichever VM marked it first.  Interned strings are marked
+	//   only by a full collection, so their share is as of the last one.
+	// The sizes are rough, platform-independent estimates of what each object
+	// costs (a fixed overhead plus so much per element), not exact allocations.
+
+	// Byte trigger: collect once the bytes allocated since the last collection
+	// reach GCAllocGrowthFactor times the live bytes it found, with this floor.
+
+	// Estimated bytes allocated since the last collection.
+
+	// Live bytes found by the last collection (interned strings as of the last
+	// full collection), and the byte allowance derived from it.
+
+	// How much more the running VM may allocate before it should stop at a safe
+	// point to have its memory limit checked, counted from _runHeadroomBase (the
+	// value of _bytesSinceCollect when it was set).  Int64.MaxValue: no limit.
+
+	// The value of _bytesSinceCollect at which NoteAlloc asks for a collection:
+	// the lesser of the allowance and the running VM's headroom, or
+	// Int64.MaxValue once a request is pending.
+
+	// True from a NoteAlloc request until the next collection.
+
 	// ── Mark callbacks ───────────────────────────────────────────────────────
 	// Callback registered by a VM (or any other root provider) and invoked once
 	// per CollectGarbage cycle.  The callback must call GCManager.Mark(v) on
@@ -135,6 +185,39 @@ class GCManager {
 	public: static void Init();
 
 	// ── Value factories ──────────────────────────────────────────────────────
+
+	// Note that an object of about `bytes` bytes was just created, or an object
+	// just grew by about that much.  Past the trigger, this asks for a
+	// collection: the running VM (if any) stops at its next instruction so that
+	// VM.Run can collect there, at a safe point.  Collection never happens here,
+	// in the middle of an allocation.
+	public: static void NoteAlloc(Int64 bytes);
+
+	private: static void RequestCollection();
+
+	// True when NoteAlloc has asked for a collection that hasn't happened yet.
+	public: static Boolean CollectRequested();
+
+	// Estimated live bytes as of the last collection (interned strings as of
+	// the last full collection).
+	public: static Int64 LiveBytes();
+
+	// Estimated bytes allocated since the last collection.
+	public: static Int64 BytesSinceCollect();
+
+	// Bytes marked so far in this collection, in every set but InternedStrings.
+	public: static Int64 MarkedHeapBytes();
+
+	// True while a full collection (one that marks interned strings) runs.
+	public: static Boolean IsFullCollection();
+
+	// Let the running VM allocate about `bytes` more (from now) before NoteAlloc
+	// asks for a collection, so its memory limit is checked in time.  Pass
+	// Int64.MaxValue for no limit.  Returns the previous headroom, for a nested
+	// run to restore.  (VM.Run calls this; hosts don't need to.)
+	public: static Int64 SetRunHeadroom(Int64 bytes);
+
+	private: static void UpdateAllocTrigger();
 
 	public: static Value NewString(String s);
 
@@ -166,13 +249,9 @@ class GCManager {
 
 	public: static Value NewFuncRef(FuncDef func, Value outerVars);
 
-	public: static Value NewHandle(object userData, HandleFinalizer callback);
-
-	// ── Retain / Release ─────────────────────────────────────────────────────
-
-	public: static void Retain(Value v);
-
-	public: static void RetainValue(Value v);
+	// bytes: how much host memory userData holds, if the host wants it counted
+	// toward memory use and limits (see GCHandle.Bytes); 0 if not.
+	public: static Value NewHandle(object userData, HandleFinalizer callback, Int64 bytes = 0);
 
 	// ── Root set ─────────────────────────────────────────────────────────────
 
@@ -191,7 +270,7 @@ class GCManager {
 	private: static void DispatchMark(Int32 setIdx, Int32 itemIdx);
 
 	// Run a full mark-sweep cycle, including the InternedStrings set.
-	// Interned strings unreachable from roots (and not retained) are removed
+	// Interned strings unreachable from roots are removed
 	// from the intern table and then swept.  Use this for explicit resets,
 	// memory-pressure events, or VM teardown.
 	public: static void FullCollectGarbage();
@@ -210,8 +289,8 @@ class GCManager {
 	// A third, rarer trigger makes the collection a full one, which also frees
 	// unused interned strings: the interned set has grown large, and much larger
 	// than it was after the last full collection (see GCInternMinForFullCollect).
-	// A collection is not O(live set).  Marking is, but clearing mark bits,
-	// marking retained items, and sweeping each walk every slot, and the sweep
+	// A collection is not O(live set).  Marking is, but clearing mark bits and
+	// sweeping each walk every slot, and the sweep
 	// does real work for each dead object.  Collecting every frame would pay
 	// for the slot walks with nothing to show for it; collecting rarely just
 	// saves the sweep work up into one long pause.
@@ -255,6 +334,10 @@ class GCManager {
 
 // INLINE METHODS
 
+inline void GCManager::NoteAlloc(Int64 bytes) {
+	_bytesSinceCollect += bytes;
+	if (_bytesSinceCollect >= _allocTrigger) RequestCollection();
+}
 inline void GCManager::Mark(Value v) {
 	if (!v.IsGCObject()) return;
 	DispatchMark(v.GCSetIndex(), v.ItemIndex());

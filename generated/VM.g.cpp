@@ -122,6 +122,32 @@ Value VMStorage::IntrinsicsMap() {
 	}
 	return _intrinsicsMap;
 }
+void VMStorage::RequestYield() {
+	yielding = Boolean(true);
+	_safePointYield = Boolean(false);
+}
+void VMStorage::RequestSafePoint() {
+	VM vm = _activeVM;
+	if (!IsNull(vm)) vm.StopForSafePoint();
+}
+void VMStorage::StopForSafePoint() {
+	if (yielding) return;	// stopping anyway, and Run checks on the way out
+	yielding = Boolean(true);
+	_safePointYield = Boolean(true);
+}
+Int64 VMStorage::MemoryHeadroom() {
+	if (MemoryLimit <= 0) return Int64MaxValue;
+	Int64 headroom = MemoryLimit - MemoryUsed;
+	Int64 minHeadroom = MemoryLimit / 8;
+	if (headroom < minHeadroom) headroom = minHeadroom;
+	return headroom;
+}
+void VMStorage::RaiseOutOfMemory() {
+	_memoryExceeded = Boolean(false);
+	RaiseRuntimeError(StringUtils::Format("Out of memory: this script is using about {0} bytes, over its limit of {1}",
+		MemoryUsed, MemoryLimit));
+	SaveState(PC, BaseIndex, CurrentFunction);
+}
 double VMStorage::ElapsedTime() {
 	#ifdef __APPLE__
 	static double secondsPerTick = [] {
@@ -265,6 +291,9 @@ void VMStorage::CleanupVM() {
 }
 void VMStorage::MarkRoots(object user_data) {
 	VM vm(static_cast<VMStorage*>(user_data)->shared_from_this());
+	// Memory use is whatever this marking reaches first (see MemoryUsed).
+	Int64 heapBytesBefore = GCManager::MarkedHeapBytes();
+	Int64 internedBytesBefore = GCManager::InternedStrings.MarkedBytes();
 	Int32 liveTop = (!IsNull(vm.CurrentFunction())) ? vm.BaseIndex() + vm.CurrentFunction().MaxRegs() : 0;
 	for (Int32 i = 0; i < liveTop; i++) {
 		GCManager::Mark(vm.stack()[i]);
@@ -298,6 +327,17 @@ void VMStorage::MarkRoots(object user_data) {
 	// Manual-call results saved on the pending-call stack (nested imports).
 	for (Int32 pi = 0; pi < vm._pendingCallStack().Count(); pi++) {
 		GCManager::Mark(vm._pendingCallStack()[pi].ManualResult);
+	}
+
+	if (GCManager::IsFullCollection()) {
+		vm.set__internedBytes(GCManager::InternedStrings.MarkedBytes() - internedBytesBefore);
+	}
+	vm.set_MemoryUsed(GCManager::MarkedHeapBytes() - heapBytesBefore + vm._internedBytes());
+	if (vm.MemoryLimit() > 0 && vm.MemoryUsed() > vm.MemoryLimit() && vm.IsRunning()) {
+		// Can't raise the error here, in the middle of a collection (and
+		// perhaps of an intrinsic call); stop at the next instruction instead.
+		vm.set__memoryExceeded(Boolean(true));
+		vm.StopForSafePoint();
 	}
 }
 void VMStorage::MarkFuncConstants(FuncDef func) {
@@ -644,6 +684,15 @@ Value VMStorage::RunFunction(Value funcRef,List<Value> args) {
 	yielding = Boolean(false);
 	while (_hasPendingManualCall && IsRunning) {
 		RunInner(0, 0);
+		if (_safePointYield) {
+			// Stopped for a safe point, not a yield.  Collecting here isn't safe
+			// (the calling intrinsic may hold Values the GC can't see), so leave
+			// any collection to the outer Run; just check the memory limit.
+			_safePointYield = Boolean(false);
+			yielding = Boolean(false);
+			if (_memoryExceeded) RaiseOutOfMemory();
+			continue;
+		}
 		if (yielding && IsRunning) {
 			RaiseRuntimeError("can't yield inside a synchronous callback (RunFunction)");
 			// Attach the stack trace now, at the yield point; RunInner has
@@ -733,6 +782,10 @@ void VMStorage::Reset(List<FuncDef> allFunctions,Globals globals) {
 	ExitRequested = Boolean(false);
 	ExitCode = 0;
 	CyclesExecuted = 0;
+	MemoryUsed = 0;
+	_internedBytes = 0;
+	_memoryExceeded = Boolean(false);
+	_safePointYield = Boolean(false);
 	pendingSelf = Value::Null;
 	pendingSuper = Value::Null;
 	hasPendingContext = Boolean(false);
@@ -1113,7 +1166,7 @@ bool VMStorage::InvokeNativeCallback(NativeCallbackDelegate callback,FuncDef cal
 	// RunFunction's sentinel, which also must not yield.)
 	// (Inside RunFunction, where _hasPendingManualCall is also set as its
 	// sentinel, we never get here; see above.)
-	if (!_hasPendingManualCall) yielding = Boolean(true);
+	if (!_hasPendingManualCall) RequestYield();
 	return Boolean(false);
 }
 Value VMStorage::Execute(FuncDef entry) {
@@ -1139,6 +1192,15 @@ Value VMStorage::Run(UInt32 maxCycles,double maxSeconds) {
 	VM previousVM = _activeVM;
 	_activeVM = _this;
 
+	// A collection since our last run may have found us over our memory limit.
+	if (_memoryExceeded) {
+		RaiseOutOfMemory();
+		_activeVM = previousVM;
+		return Value::Null;
+	}
+	Int64 prevHeadroom = GCManager::SetRunHeadroom(MemoryHeadroom());
+	Int64 startCycles = CyclesExecuted;
+
 	// If we have a pending intrinsic continuation, handle it.
 	if (!IsNull(_pendingCallback)) {
 		if (_hasPendingManualCall) {
@@ -1152,6 +1214,7 @@ Value VMStorage::Run(UInt32 maxCycles,double maxSeconds) {
 				// an intrinsic calling a callback once per list element), run
 				// that now; otherwise return without running any bytecode.
 				if (!_hasPendingManualCall) {
+					GCManager::SetRunHeadroom(prevHeadroom);
 					_activeVM = previousVM;
 					return Value::Null;
 				}
@@ -1182,6 +1245,40 @@ Value VMStorage::Run(UInt32 maxCycles,double maxSeconds) {
 	}
 
 	Value runResult = RunInner(maxCycles, deadline);
+
+	// Safe-point work.  RunInner may have stopped only so that we could get
+	// here (_safePointYield), or have stopped for its own reasons while a
+	// collection is due.  Collect only in an outermost Run: a Run nested in
+	// another VM's intrinsic may have that intrinsic's Values in host locals,
+	// which the GC can't see, so there we leave the collection for later.
+	while (_safePointYield || _memoryExceeded || (GCManager::CollectRequested() && IsNull(previousVM))) {
+		Boolean resume = _safePointYield;
+		if (_safePointYield) {
+			_safePointYield = Boolean(false);
+			yielding = Boolean(false);
+		}
+		if (GCManager::CollectRequested() && IsNull(previousVM)) {
+			GCManager::CollectGarbage();
+			GCManager::SetRunHeadroom(MemoryHeadroom());
+		}
+		if (_memoryExceeded) {
+			RaiseOutOfMemory();
+			break;
+		}
+		if (!resume || !IsRunning) break;
+
+		// Carry on with what is left of this slice.
+		UInt32 cyclesLeft = 0;  // (0: no limit)
+		if (maxCycles > 0) {
+			Int64 used = CyclesExecuted - startCycles;
+			if (used >= maxCycles) break;
+			cyclesLeft = (UInt32)(maxCycles - used);
+		}
+		if (deadline > 0 && ElapsedTime() >= deadline) break;
+		runResult = RunInner(cyclesLeft, deadline);
+	}
+
+	GCManager::SetRunHeadroom(prevHeadroom);
 	_activeVM = previousVM;
 	return runResult;
 }

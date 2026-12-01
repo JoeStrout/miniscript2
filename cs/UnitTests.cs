@@ -1325,14 +1325,14 @@ public static class UnitTests {
 		ok = ok && Assert(!h.IsMap(), "handle should not test as map");
 		ok = ok && Assert(!h.IsNull(), "handle should not test as null");
 
-		// Keep the handle alive across a GC cycle via retain count; callback must not fire yet.
-		GCManager.Handles.Retain(h.ItemIndex());
+		// Keep the handle alive across a GC cycle via a root; callback must not fire yet.
+		GCManager.AddRoot(h);
 		GCManager.CollectGarbage();
 		ok = ok && Assert(_handleFinalizerCallCount == 0,
 			"callback should not fire while handle is still reachable");
 
-		// Release the retain — handle is now unreachable.  Next GC must sweep it.
-		GCManager.Handles.Release(h.ItemIndex());
+		// Remove the root — handle is now unreachable.  Next GC must sweep it.
+		GCManager.RemoveRoot(h);
 		GCManager.CollectGarbage();
 		ok = ok && Assert(_handleFinalizerCallCount == 1,
 			"callback should fire exactly once when handle is collected");
@@ -1362,13 +1362,13 @@ public static class UnitTests {
 		List<Value> kept = new List<Value>();
 		for (Int32 i = 0; i < 10; i++) {
 			Value v = GCManager.NewList(4);
-			GCManager.Lists.Retain(v.ItemIndex());
+			GCManager.AddRoot(v);
 			kept.Add(v);
 		}
 		Int32 idx2 = kept[2].ItemIndex();
 		Int32 idx5 = kept[5].ItemIndex();
-		GCManager.Lists.Release(idx2);
-		GCManager.Lists.Release(idx5);
+		GCManager.RemoveRoot(kept[2]);
+		GCManager.RemoveRoot(kept[5]);
 		GCManager.CollectGarbage();
 		Value r1 = GCManager.NewList(4);
 		Value r2 = GCManager.NewList(4);
@@ -1376,7 +1376,7 @@ public static class UnitTests {
 			&& r1.ItemIndex() < r2.ItemIndex(), "free slots should be reused lowest first");
 
 		for (Int32 i = 0; i < 10; i++) {
-			if (i != 2 && i != 5) GCManager.Lists.Release(kept[i].ItemIndex());
+			if (i != 2 && i != 5) GCManager.RemoveRoot(kept[i]);
 		}
 		GCManager.CollectGarbage();
 
@@ -2465,6 +2465,70 @@ public static class UnitTests {
 		return ok;
 	}
 
+	// Per-VM memory accounting and limits (issue #33): each collection measures
+	// what a VM's roots reach (VM.MemoryUsed), and a VM over its MemoryLimit
+	// stops with an out-of-memory error -- but garbage alone never trips it.
+	private static Interpreter RunMemoryTest(String source, Int64 limit) {
+		Interpreter interp = new Interpreter(source);
+		interp.errorOutput = (String s, bool eol) => { }; // CPP: interp.set_errorOutput([](String, Boolean) {});
+		interp.MemoryLimit = limit;
+		interp.RunUntilDone(30, false);
+		return interp;
+	}
+
+	public static Boolean TestMemoryLimit() {
+		Boolean ok = true;
+		Int64 limit = 2 * 1024 * 1024;
+
+		// Measured use: two lists of 1000 strings of 300+ bytes each, but only one
+		// is kept (in a global); the other is garbage once its function returns.
+		String src = new String("make = function\n\tr = []\n\tfor i in range(1, 1000)\n");
+		src += "\t\tr.push \"x\" * 300 + i\n\tend for\n\treturn r\nend function\n";
+		src += "count = function\n\treturn make.len\nend function\n";
+		src += "keep = make\nn = count\n";   // (count's frame, holding its list, is gone after)
+		Interpreter interp = RunMemoryTest(src, 0);
+		ok = Assert(interp.vm.Error.IsNull(), "memory test 1 should not error") && ok;
+		GCManager.CollectGarbage();
+		Int64 used = interp.vm.MemoryUsed;
+		ok = Assert(used > 1000 * 300 && used < 1000 * 600,
+			StringUtils.Format("one kept list of 1000 strings of ~300 bytes should measure 300-600 KB, got {0}", used)) && ok;
+		interp.Stop();
+
+		// A script that keeps everything it allocates stops when over its limit.
+		interp = RunMemoryTest(new String("a = []\nwhile true\n\ta.push \"y\" * 10000 + a.len\nend while\n"), limit);
+		String msg = interp.vm.Error.IsError() ? StringUtils.Format("{0}", interp.vm.Error.Message()) : "";
+		ok = Assert(msg.IndexOf("Out of memory") >= 0,
+			StringUtils.Format("a script holding more than its limit should fail with out of memory, got '{0}'", msg)) && ok;
+		ok = Assert(!interp.vm.IsRunning, "out of memory should stop the VM") && ok;
+		Value a = interp.GetGlobalValue("a");
+		Int32 kept = a.IsList() ? a.ListCount() : 0;
+		ok = Assert(kept * 10000 <= limit * 2,
+			StringUtils.Format("the script should be stopped near its limit, but kept {0} 10 KB strings", kept)) && ok;
+		interp.Stop();
+
+		// Garbage alone does not: 20 MB allocated, but almost none of it kept.
+		interp = RunMemoryTest(new String("for i in range(1, 2000)\n\ts = \"z\" * 10000 + i\nend for\ndone = 1\n"), limit);
+		ok = Assert(interp.vm.Error.IsNull(),
+			StringUtils.Format("a script making only garbage should not run out of memory, got '{0}'",
+				interp.vm.Error.IsError() ? StringUtils.Format("{0}", interp.vm.Error.Message()) : "")) && ok;
+		ok = Assert(interp.GetGlobalValue("done") == new Value(1), "the garbage-only script should finish") && ok;
+		interp.Stop();
+
+		// A handle's declared bytes count toward live memory.
+		GCManager.CollectGarbage();
+		Int64 before = GCManager.LiveBytes();
+		Value h = GCManager.NewHandle(null, TestHandleFinalizer, 5000000);
+		GCManager.AddRoot(h);
+		GCManager.CollectGarbage();
+		ok = Assert(GCManager.LiveBytes() - before >= 5000000,
+			StringUtils.Format("a 5 MB handle should add 5 MB to live bytes, added {0}", GCManager.LiveBytes() - before)) && ok;
+		GCManager.RemoveRoot(h);
+		GCManager.CollectGarbage();
+
+		if (!ok) IOHelper.Print("TestMemoryLimit FAILED");
+		return ok;
+	}
+
 	// A property setter that arrives in a host dictionary has to be noticed as
 	// the map is born (GCMap.SeedOrder): the host's stores never pass the VM's
 	// assignment path, so a setter nobody noticed would be silently dead -- it
@@ -2576,6 +2640,7 @@ public static class UnitTests {
 			&& TestStackGrowth()
 			&& TestRunWithoutYield()
 			&& TestCyclesExecuted()
+			&& TestMemoryLimit()
 			&& TestRunTimeLimit()
 			&& TestGCHandle()
 			&& TestGCSlotTrim()

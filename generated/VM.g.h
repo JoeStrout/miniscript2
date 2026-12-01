@@ -81,6 +81,11 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	public: Int32 BaseIndex;
 	public: Value Error;
 	public: Int64 CyclesExecuted;
+	public: Int64 MemoryLimit = 0;
+	public: Int64 MemoryUsed;
+	private: Int64 _internedBytes = 0;
+	private: Boolean _memoryExceeded = Boolean(false);
+	private: Boolean _safePointYield = Boolean(false);
 	public: Boolean ExitRequested;
 	public: Int32 ExitCode;
 	private: Boolean _errorStackPending = Boolean(false);
@@ -111,6 +116,30 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	// time-slices or budgets scripts should read this before and after a Run
 	// rather than assume the full slice was used.  The count is kept at the
 	// exits of the run loop, so it costs nothing per instruction.
+
+	// Memory limit for this VM, in estimated bytes (see GCManager's byte
+	// accounting), or 0 for no limit.  It is checked at each garbage
+	// collection; a VM found over it stops with an "out of memory" runtime
+	// error.  So that a limit is checked in time, a running VM with a limit
+	// stops at a safe point to collect once it has allocated about the rest of
+	// its limit (but at least an eighth of it) since the last collection; Run
+	// does that collection itself.  A new limit takes effect at the next Run.
+
+	// Estimated bytes this VM was using as of the last garbage collection: what
+	// is reachable from its registers, call frames, globals and so on, except
+	// for objects some other VM (or a host root) reached first.  Interned
+	// (short) strings are counted as of the last full collection.  Cleared by
+	// Reset, and set again by the next collection.
+
+	// The interned-string part of MemoryUsed, as of the last full collection.
+
+	// Set by a collection that found this VM over MemoryLimit; the error is
+	// raised when the VM next reaches a safe point in Run (see RaiseOutOfMemory).
+
+	// True when `yielding` was set only to stop RunInner at the next
+	// instruction so that Run can collect garbage or raise an out-of-memory
+	// error there -- not because the script yielded.  Run clears both and
+	// carries on.  Anything that really yields clears this (see RequestYield).
 
 	// Set by the `exit` intrinsic: this run has asked its host to shut down,
 	// and with what result code.  Per-VM rather than a host-side static because
@@ -192,8 +221,6 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	private: Boolean _pushedCallDone = Boolean(false);
 	private: Int32 _runFunctionDepth = 0;
 	public: bool yielding = Boolean(false);
-	private: std::chrono::steady_clock::time_point _startTime;
-	private: uint64_t _startTicks = 0;   // (mach_absolute_time, on Apple)
 
 	// Pending self/super for method calls, set by METHFIND/SETSELF,
 	// consumed by the next CALL instruction
@@ -237,6 +264,33 @@ class VMStorage : public std::enable_shared_from_this<VMStorage> {
 	// import) or to come back after a yield; both are runtime errors instead.
 
 	// Set by the "yield" intrinsic; host app can check and clear this.
+	// To make the VM yield, an intrinsic should call RequestYield rather than set
+	// this directly, so the yield can't be mistaken for an internal safe-point
+	// stop (see _safePointYield) that happened in the same instruction.
+
+	// Yield: stop at the next instruction and return to the host.
+	public: void RequestYield();
+
+	// Ask the running VM on this thread (if any) to stop at its next
+	// instruction, so that Run can act at a safe point -- collect garbage, or
+	// raise an out-of-memory error.  Unlike a yield, Run then resumes the slice.
+	// (GCManager.NoteAlloc calls this when a collection is due.)
+	public: static void RequestSafePoint();
+
+	private: void StopForSafePoint();
+
+	// How much more this VM may allocate before Run should collect and check
+	// its memory limit: the rest of the limit, but at least an eighth of it, so
+	// a script running close to its limit doesn't collect every few
+	// instructions.  (So between checks, its live data plus new garbage can
+	// reach about 1.125 times its limit.)
+	private: Int64 MemoryHeadroom();
+
+	// Stop with an out-of-memory runtime error.  Call only between
+	// instructions, outside RunInner.
+	private: void RaiseOutOfMemory();
+	private: std::chrono::steady_clock::time_point _startTime;
+	private: uint64_t _startTicks = 0;   // (mach_absolute_time, on Apple)
 
 	// Wall-clock start time, set in Reset(), used by the "time" intrinsic and
 	// by Run's time limit.  On Apple platforms the C++ build reads
@@ -743,6 +797,16 @@ struct VM {
 	public: void set_Error(Value _v);
 	public: Int64 CyclesExecuted();
 	public: void set_CyclesExecuted(Int64 _v);
+	public: Int64 MemoryLimit();
+	public: void set_MemoryLimit(Int64 _v);
+	public: Int64 MemoryUsed();
+	public: void set_MemoryUsed(Int64 _v);
+	private: Int64 _internedBytes();
+	private: void set__internedBytes(Int64 _v);
+	private: Boolean _memoryExceeded();
+	private: void set__memoryExceeded(Boolean _v);
+	private: Boolean _safePointYield();
+	private: void set__safePointYield(Boolean _v);
 	public: Boolean ExitRequested();
 	public: void set_ExitRequested(Boolean _v);
 	public: Int32 ExitCode();
@@ -778,6 +842,30 @@ struct VM {
 	// time-slices or budgets scripts should read this before and after a Run
 	// rather than assume the full slice was used.  The count is kept at the
 	// exits of the run loop, so it costs nothing per instruction.
+
+	// Memory limit for this VM, in estimated bytes (see GCManager's byte
+	// accounting), or 0 for no limit.  It is checked at each garbage
+	// collection; a VM found over it stops with an "out of memory" runtime
+	// error.  So that a limit is checked in time, a running VM with a limit
+	// stops at a safe point to collect once it has allocated about the rest of
+	// its limit (but at least an eighth of it) since the last collection; Run
+	// does that collection itself.  A new limit takes effect at the next Run.
+
+	// Estimated bytes this VM was using as of the last garbage collection: what
+	// is reachable from its registers, call frames, globals and so on, except
+	// for objects some other VM (or a host root) reached first.  Interned
+	// (short) strings are counted as of the last full collection.  Cleared by
+	// Reset, and set again by the next collection.
+
+	// The interned-string part of MemoryUsed, as of the last full collection.
+
+	// Set by a collection that found this VM over MemoryLimit; the error is
+	// raised when the VM next reaches a safe point in Run (see RaiseOutOfMemory).
+
+	// True when `yielding` was set only to stop RunInner at the next
+	// instruction so that Run can collect garbage or raise an out-of-memory
+	// error there -- not because the script yielded.  Run clears both and
+	// carries on.  Anything that really yields clears this (see RequestYield).
 
 	// Set by the `exit` intrinsic: this run has asked its host to shut down,
 	// and with what result code.  Per-VM rather than a host-side static because
@@ -920,6 +1008,31 @@ struct VM {
 	// import) or to come back after a yield; both are runtime errors instead.
 
 	// Set by the "yield" intrinsic; host app can check and clear this.
+	// To make the VM yield, an intrinsic should call RequestYield rather than set
+	// this directly, so the yield can't be mistaken for an internal safe-point
+	// stop (see _safePointYield) that happened in the same instruction.
+
+	// Yield: stop at the next instruction and return to the host.
+	public: inline void RequestYield();
+
+	// Ask the running VM on this thread (if any) to stop at its next
+	// instruction, so that Run can act at a safe point -- collect garbage, or
+	// raise an out-of-memory error.  Unlike a yield, Run then resumes the slice.
+	// (GCManager.NoteAlloc calls this when a collection is due.)
+	public: static void RequestSafePoint() { return VMStorage::RequestSafePoint(); }
+
+	private: inline void StopForSafePoint();
+
+	// How much more this VM may allocate before Run should collect and check
+	// its memory limit: the rest of the limit, but at least an eighth of it, so
+	// a script running close to its limit doesn't collect every few
+	// instructions.  (So between checks, its live data plus new garbage can
+	// reach about 1.125 times its limit.)
+	private: inline Int64 MemoryHeadroom();
+
+	// Stop with an out-of-memory runtime error.  Call only between
+	// instructions, outside RunInner.
+	private: inline void RaiseOutOfMemory();
 
 	// Wall-clock start time, set in Reset(), used by the "time" intrinsic and
 	// by Run's time limit.  On Apple platforms the C++ build reads
@@ -1399,6 +1512,16 @@ inline Value VM::Error() { return get()->Error; }
 inline void VM::set_Error(Value _v) { get()->Error = _v; }
 inline Int64 VM::CyclesExecuted() { return get()->CyclesExecuted; }
 inline void VM::set_CyclesExecuted(Int64 _v) { get()->CyclesExecuted = _v; }
+inline Int64 VM::MemoryLimit() { return get()->MemoryLimit; }
+inline void VM::set_MemoryLimit(Int64 _v) { get()->MemoryLimit = _v; }
+inline Int64 VM::MemoryUsed() { return get()->MemoryUsed; }
+inline void VM::set_MemoryUsed(Int64 _v) { get()->MemoryUsed = _v; }
+inline Int64 VM::_internedBytes() { return get()->_internedBytes; }
+inline void VM::set__internedBytes(Int64 _v) { get()->_internedBytes = _v; }
+inline Boolean VM::_memoryExceeded() { return get()->_memoryExceeded; }
+inline void VM::set__memoryExceeded(Boolean _v) { get()->_memoryExceeded = _v; }
+inline Boolean VM::_safePointYield() { return get()->_safePointYield; }
+inline void VM::set__safePointYield(Boolean _v) { get()->_safePointYield = _v; }
 inline Boolean VM::ExitRequested() { return get()->ExitRequested; }
 inline void VM::set_ExitRequested(Boolean _v) { get()->ExitRequested = _v; }
 inline Int32 VM::ExitCode() { return get()->ExitCode; }
@@ -1454,6 +1577,10 @@ inline Int32 VM::_runFunctionDepth() { return get()->_runFunctionDepth; }
 inline void VM::set__runFunctionDepth(Int32 _v) { get()->_runFunctionDepth = _v; }
 inline bool VM::yielding() { return get()->yielding; }
 inline void VM::set_yielding(bool _v) { get()->yielding = _v; }
+inline void VM::RequestYield() { return get()->RequestYield(); }
+inline void VM::StopForSafePoint() { return get()->StopForSafePoint(); }
+inline Int64 VM::MemoryHeadroom() { return get()->MemoryHeadroom(); }
+inline void VM::RaiseOutOfMemory() { return get()->RaiseOutOfMemory(); }
 inline double VM::ElapsedTime() { return get()->ElapsedTime(); }
 inline VM VM::_activeVM() { return get()->_activeVM; }
 inline void VM::set__activeVM(VM _v) { get()->_activeVM = _v; }

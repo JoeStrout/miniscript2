@@ -23,5 +23,12 @@ Build a custom GC system only for Value type data (maps, lists, strings, funcRef
 - we have control over when GC happens
 - no more GC_PROTECT and related macro calls all over the place
 - we have to explicitly collect garbage at appropriate times (e.g. when the interpreter is yielding)
-- long-lived values that might hold big data must be explicitly Retained and Released
+- long-lived values that might hold big data must be explicitly Retained and Released (*)
 
+
+## (*) UPDATE 01-Dec-2026
+
+We have decided that a Retain/Release system was more bookkeeping than it was worth; none
+of the current hosts were using it.  (It was also implemented incorrectly, and nobody
+noticed).  So the separate retention count per object has been removed; the only way now
+to hold onto big data is AddRoot/RemoveRoot.

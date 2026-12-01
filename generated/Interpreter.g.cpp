@@ -80,6 +80,7 @@ void InterpreterStorage::Reset(List<FuncDef> functions) {
 	vm =  VM::New();
 	vm.SetInterpreter(_this);
 	vm.SetMaxCallDepth(MaxCallDepth);
+	vm.set_MemoryLimit(MemoryLimit);
 	vm.Reset(functions, GetGlobals());
 }
 void InterpreterStorage::Compile() {
@@ -126,6 +127,7 @@ void InterpreterStorage::Compile() {
 	vm =  VM::New();
 	vm.SetInterpreter(_this);
 	vm.SetMaxCallDepth(MaxCallDepth);
+	vm.set_MemoryLimit(MemoryLimit);
 	vm.Reset(compiledFunctions, GetGlobals());
 }
 FuncDef InterpreterStorage::CompileToFunc(String source,String fileName,Value* error) {
@@ -278,6 +280,7 @@ void InterpreterStorage::REPL(String sourceLine,double timeLimit) {
 	if (IsNull(vm)) vm =  VM::New();
 	vm.SetInterpreter(_this);
 	vm.SetMaxCallDepth(MaxCallDepth);
+	vm.set_MemoryLimit(MemoryLimit);
 	vm.Reset(functions, GetGlobals());
 	_pendingSource = nullptr;
 	_replHasImplicitOutput = hasImplicitOutput;

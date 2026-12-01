@@ -193,8 +193,10 @@ typedef struct Value {
     // Handle Value; the finalizer is invoked (with the pointer) when the handle
     // is garbage-collected, so the host can release the native resource.
     // HandlePtr returns the wrapped pointer (or null if this is not a handle).
+    // bytes, if given, is how much host memory ptr holds, so that it counts
+    // toward memory use and VM memory limits (see GCManager's byte accounting).
     // Thin wrappers over GCManager; defined in value.cpp.
-    static Value        NewHandle(void* ptr, void (*finalizer)(void*));
+    static Value        NewHandle(void* ptr, void (*finalizer)(void*), int64_t bytes = 0);
     void*               HandlePtr()   const;
 
     // ── Static methods mirroring the C# Value API (cs/Value.cs) ──────────────

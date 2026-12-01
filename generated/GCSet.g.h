@@ -12,7 +12,7 @@ namespace MiniScript {
 // DECLARATIONS
 
 // Non-generic abstract base for all GC item pools.
-// Manages bookkeeping metadata (InUse, Marked, RetainCount, free-list).
+// Manages bookkeeping metadata (InUse, Marked, free-list).
 // Subclasses supply the typed item list and the three abstract item operations.
 // Satisfies the IGCSet conceptual interface (see GCInterfaces.cs).
 struct GCSetBase {
@@ -35,13 +35,13 @@ struct GCSetBase {
 	protected: void set__inUse(List<Boolean> _v);
 	protected: List<Boolean> _marked();
 	protected: void set__marked(List<Boolean> _v);
-	protected: List<Byte> _retainCounts();
-	protected: void set__retainCounts(List<Byte> _v);
 	protected: List<Int32> _free();
 	protected: void set__free(List<Int32> _v);
 	protected: Int32 _liveCount();
 	protected: void set__liveCount(Int32 _v);
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 _markedBytes();
+	protected: void set__markedBytes(Int64 _v);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
@@ -53,7 +53,13 @@ struct GCSetBase {
 	// written in exactly three places, all in this class (both AllocItem
 	// branches, and Sweep), so the tally cannot drift.
 
-	// Subclass calls item[idx].MarkChildren().
+	// Estimated bytes of the items marked since the last PrepareForGC (see
+	// GCManager's byte accounting).  Mark adds each item's size as it marks it,
+	// so a caller can measure what one set of roots reaches by reading this
+	// before and after marking them.  For the InternedStrings set, which only a
+	// full collection prepares and marks, it keeps its value in between.
+
+	// Subclass calls item[idx].MarkChildren() and returns item[idx].EstimateSize().
 
 	// Subclass calls item[idx].OnSweep().
 
@@ -69,21 +75,15 @@ struct GCSetBase {
 
 	public: inline Int32 AllocItem();
 
-	// ── Retain / Release ─────────────────────────────────────────────────────
-
-	public: inline void Retain(Int32 idx);
-
-	public: inline void Release(Int32 idx);
-
 	// ── IGCSet implementation ─────────────────────────────────────────────────
 
 	public: inline void PrepareForGC();
 
 	public: inline void Mark(Int32 idx);
 
-	public: inline void MarkRetained();
+	public: inline Int64 MarkedBytes();
 
-	// Free every in-use slot that is neither marked nor retained, then give
+	// Free every in-use slot that is not marked, then give
 	// back the free slots at the end of the table.
 	// Slots cannot be moved -- every Value that refers to one bakes in its
 	// index -- so only the tail can be trimmed.  To keep the tail trimmable, the
@@ -94,7 +94,7 @@ struct GCSetBase {
 	public: inline void Sweep();
 
 	// True if slot idx is currently in use and will survive the next Sweep
-	// (either it was marked this cycle, or it has a non-zero retain count).
+	// (it was marked this cycle).
 	public: inline Boolean IsLiveSlot(Int32 idx);
 
 	public: inline Int32 LiveCount();
@@ -111,10 +111,10 @@ class GCSetBaseStorage : public std::enable_shared_from_this<GCSetBaseStorage> {
 	public: virtual ~GCSetBaseStorage() {}
 	protected: List<Boolean> _inUse = List<Boolean>::New();
 	protected: List<Boolean> _marked = List<Boolean>::New();
-	protected: List<Byte> _retainCounts = List<Byte>::New();
 	protected: List<Int32> _free = List<Int32>::New();
 	protected: Int32 _liveCount = 0;
-	protected: virtual void CallMarkChildren(Int32 idx) = 0;
+	protected: Int64 _markedBytes = 0;
+	protected: virtual Int64 CallMarkChildren(Int32 idx) = 0;
 	protected: virtual void CallOnSweep(Int32 idx) = 0;
 	protected: virtual void AppendItem() = 0;
 	protected: virtual void TruncateItems(Int32 newCount, Boolean trimCapacity) = 0;
@@ -126,7 +126,13 @@ class GCSetBaseStorage : public std::enable_shared_from_this<GCSetBaseStorage> {
 	// written in exactly three places, all in this class (both AllocItem
 	// branches, and Sweep), so the tally cannot drift.
 
-	// Subclass calls item[idx].MarkChildren().
+	// Estimated bytes of the items marked since the last PrepareForGC (see
+	// GCManager's byte accounting).  Mark adds each item's size as it marks it,
+	// so a caller can measure what one set of roots reaches by reading this
+	// before and after marking them.  For the InternedStrings set, which only a
+	// full collection prepares and marks, it keeps its value in between.
+
+	// Subclass calls item[idx].MarkChildren() and returns item[idx].EstimateSize().
 
 	// Subclass calls item[idx].OnSweep().
 
@@ -142,21 +148,15 @@ class GCSetBaseStorage : public std::enable_shared_from_this<GCSetBaseStorage> {
 
 	public: Int32 AllocItem();
 
-	// ── Retain / Release ─────────────────────────────────────────────────────
-
-	public: void Retain(Int32 idx);
-
-	public: void Release(Int32 idx);
-
 	// ── IGCSet implementation ─────────────────────────────────────────────────
 
 	public: void PrepareForGC();
 
 	public: void Mark(Int32 idx);
 
-	public: void MarkRetained();
+	public: Int64 MarkedBytes();
 
-	// Free every in-use slot that is neither marked nor retained, then give
+	// Free every in-use slot that is not marked, then give
 	// back the free slots at the end of the table.
 	// Slots cannot be moved -- every Value that refers to one bakes in its
 	// index -- so only the tail can be trimmed.  To keep the tail trimmable, the
@@ -167,7 +167,7 @@ class GCSetBaseStorage : public std::enable_shared_from_this<GCSetBaseStorage> {
 	public: void Sweep();
 
 	// True if slot idx is currently in use and will survive the next Sweep
-	// (either it was marked this cycle, or it has a non-zero retain count).
+	// (it was marked this cycle).
 	public: Boolean IsLiveSlot(Int32 idx);
 
 	public: Int32 LiveCount();
@@ -183,7 +183,7 @@ class GCStringSetStorage : public GCSetBaseStorage {
 
 	public: GCStringSetStorage(Int32 initialCapacity = 64);
 
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
@@ -200,7 +200,7 @@ class GCListSetStorage : public GCSetBaseStorage {
 
 	public: GCListSetStorage(Int32 initialCapacity = 64);
 
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
@@ -223,7 +223,7 @@ class GCMapSetStorage : public GCSetBaseStorage {
 
 	public: GCMapSetStorage(Int32 initialCapacity = 64);
 
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
@@ -259,7 +259,7 @@ class GCErrorSetStorage : public GCSetBaseStorage {
 
 	public: GCErrorSetStorage(Int32 initialCapacity = 64);
 
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
@@ -275,14 +275,14 @@ class GCHandleSetStorage : public GCSetBaseStorage {
 
 	public: GCHandleSetStorage(Int32 initialCapacity = 16);
 
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
 
 	public: GCHandle Get(Int32 idx);
 
-	public: void SetFields(Int32 idx, object userData, HandleFinalizer callback);
+	public: void SetFields(Int32 idx, object userData, HandleFinalizer callback, Int64 bytes);
 }; // end of class GCHandleSetStorage
 
 class GCFuncRefSetStorage : public GCSetBaseStorage {
@@ -291,7 +291,7 @@ class GCFuncRefSetStorage : public GCSetBaseStorage {
 
 	public: GCFuncRefSetStorage(Int32 initialCapacity = 64);
 
-	protected: void CallMarkChildren(Int32 idx);
+	protected: Int64 CallMarkChildren(Int32 idx);
 	protected: void CallOnSweep(Int32 idx);
 	protected: void AppendItem();
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity);
@@ -317,7 +317,7 @@ struct GCStringSet : public GCSetBase {
 		return GCStringSet(std::make_shared<GCStringSetStorage>(initialCapacity));
 	}
 
-	protected: void CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+	protected: Int64 CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 	protected: void CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 	protected: void AppendItem() { return get()->AppendItem(); }
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
@@ -343,7 +343,7 @@ struct GCListSet : public GCSetBase {
 		return GCListSet(std::make_shared<GCListSetStorage>(initialCapacity));
 	}
 
-	protected: void CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+	protected: Int64 CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 	protected: void CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 	protected: void AppendItem() { return get()->AppendItem(); }
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
@@ -376,7 +376,7 @@ struct GCMapSet : public GCSetBase {
 		return GCMapSet(std::make_shared<GCMapSetStorage>(initialCapacity));
 	}
 
-	protected: void CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+	protected: Int64 CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 	protected: void CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 	protected: void AppendItem() { return get()->AppendItem(); }
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
@@ -422,7 +422,7 @@ struct GCErrorSet : public GCSetBase {
 		return GCErrorSet(std::make_shared<GCErrorSetStorage>(initialCapacity));
 	}
 
-	protected: void CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+	protected: Int64 CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 	protected: void CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 	protected: void AppendItem() { return get()->AppendItem(); }
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
@@ -448,14 +448,14 @@ struct GCHandleSet : public GCSetBase {
 		return GCHandleSet(std::make_shared<GCHandleSetStorage>(initialCapacity));
 	}
 
-	protected: void CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+	protected: Int64 CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 	protected: void CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 	protected: void AppendItem() { return get()->AppendItem(); }
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
 
 	public: inline GCHandle Get(Int32 idx);
 
-	public: inline void SetFields(Int32 idx, object userData, HandleFinalizer callback);
+	public: inline void SetFields(Int32 idx, object userData, HandleFinalizer callback, Int64 bytes);
 }; // end of struct GCHandleSet
 
 // ── GCFuncRefSet ──────────────────────────────────────────────────────────────
@@ -474,7 +474,7 @@ struct GCFuncRefSet : public GCSetBase {
 		return GCFuncRefSet(std::make_shared<GCFuncRefSetStorage>(initialCapacity));
 	}
 
-	protected: void CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+	protected: Int64 CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 	protected: void CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 	protected: void AppendItem() { return get()->AppendItem(); }
 	protected: void TruncateItems(Int32 newCount, Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
@@ -491,23 +491,21 @@ inline List<Boolean> GCSetBase::_inUse() { return get()->_inUse; }
 inline void GCSetBase::set__inUse(List<Boolean> _v) { get()->_inUse = _v; }
 inline List<Boolean> GCSetBase::_marked() { return get()->_marked; }
 inline void GCSetBase::set__marked(List<Boolean> _v) { get()->_marked = _v; }
-inline List<Byte> GCSetBase::_retainCounts() { return get()->_retainCounts; }
-inline void GCSetBase::set__retainCounts(List<Byte> _v) { get()->_retainCounts = _v; }
 inline List<Int32> GCSetBase::_free() { return get()->_free; }
 inline void GCSetBase::set__free(List<Int32> _v) { get()->_free = _v; }
 inline Int32 GCSetBase::_liveCount() { return get()->_liveCount; }
 inline void GCSetBase::set__liveCount(Int32 _v) { get()->_liveCount = _v; }
-inline void GCSetBase::CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
+inline Int64 GCSetBase::_markedBytes() { return get()->_markedBytes; }
+inline void GCSetBase::set__markedBytes(Int64 _v) { get()->_markedBytes = _v; }
+inline Int64 GCSetBase::CallMarkChildren(Int32 idx) { return get()->CallMarkChildren(idx); }
 inline void GCSetBase::CallOnSweep(Int32 idx) { return get()->CallOnSweep(idx); }
 inline void GCSetBase::AppendItem() { return get()->AppendItem(); }
 inline void GCSetBase::TruncateItems(Int32 newCount,Boolean trimCapacity) { return get()->TruncateItems(newCount, trimCapacity); }
 inline Int32 GCSetBase::TrimCapacityMinSlots() { return get()->TrimCapacityMinSlots; }
 inline Int32 GCSetBase::AllocItem() { return get()->AllocItem(); }
-inline void GCSetBase::Retain(Int32 idx) { return get()->Retain(idx); }
-inline void GCSetBase::Release(Int32 idx) { return get()->Release(idx); }
 inline void GCSetBase::PrepareForGC() { return get()->PrepareForGC(); }
 inline void GCSetBase::Mark(Int32 idx) { return get()->Mark(idx); }
-inline void GCSetBase::MarkRetained() { return get()->MarkRetained(); }
+inline Int64 GCSetBase::MarkedBytes() { return get()->MarkedBytes(); }
 inline void GCSetBase::Sweep() { return get()->Sweep(); }
 inline Boolean GCSetBase::IsLiveSlot(Int32 idx) { return get()->IsLiveSlot(idx); }
 inline Int32 GCSetBase::LiveCount() { return get()->LiveCount(); }
@@ -614,11 +612,12 @@ inline GCHandle GCHandleSet::Get(Int32 idx) { return get()->Get(idx); }
 inline GCHandle GCHandleSetStorage::Get(Int32 idx) {
 	return _items[idx];
 }
-inline void GCHandleSet::SetFields(Int32 idx,object userData,HandleFinalizer callback) { return get()->SetFields(idx, userData, callback); }
-inline void GCHandleSetStorage::SetFields(Int32 idx,object userData,HandleFinalizer callback) {
+inline void GCHandleSet::SetFields(Int32 idx,object userData,HandleFinalizer callback,Int64 bytes) { return get()->SetFields(idx, userData, callback, bytes); }
+inline void GCHandleSetStorage::SetFields(Int32 idx,object userData,HandleFinalizer callback,Int64 bytes) {
 	GCHandle item = _items[idx];
 	item.UserData = userData;
 	item.Callback = callback;
+	item.Bytes = bytes;
 	_items[idx] = item;
 }
 

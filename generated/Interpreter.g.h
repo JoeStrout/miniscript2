@@ -33,6 +33,7 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	public: VM vm;
 	public: String SourceFile = "";
 	public: Int32 MaxCallDepth = 100000;
+	public: Int64 MemoryLimit = 0;
 	protected: String source;
 	protected: Parser parser;
 	protected: List<FuncDef> compiledFunctions;
@@ -90,6 +91,12 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// the limit of an already-running program, call vm.SetMaxCallDepth as well.
 	// (Default matches VM.DefaultMaxCallDepth.)
 	// 
+
+	// MemoryLimit: the most memory, in estimated bytes, that the program may
+	// use before it stops with an "out of memory" runtime error; 0 for no
+	// limit.  Applied to each VM this interpreter creates; to change the limit
+	// of an already-running program, set vm.MemoryLimit as well.  See
+	// VM.MemoryLimit.
 
 	// 
 	// The most recent compiler or runtime error, as an error Value, or Value.Null
@@ -356,6 +363,8 @@ struct Interpreter {
 	public: void set_SourceFile(String _v);
 	public: Int32 MaxCallDepth();
 	public: void set_MaxCallDepth(Int32 _v);
+	public: Int64 MemoryLimit();
+	public: void set_MemoryLimit(Int64 _v);
 	protected: String source();
 	protected: void set_source(String _v);
 	protected: Parser parser();
@@ -422,6 +431,12 @@ struct Interpreter {
 	// the limit of an already-running program, call vm.SetMaxCallDepth as well.
 	// (Default matches VM.DefaultMaxCallDepth.)
 	// 
+
+	// MemoryLimit: the most memory, in estimated bytes, that the program may
+	// use before it stops with an "out of memory" runtime error; 0 for no
+	// limit.  Applied to each VM this interpreter creates; to change the limit
+	// of an already-running program, set vm.MemoryLimit as well.  See
+	// VM.MemoryLimit.
 
 	// 
 	// The most recent compiler or runtime error, as an error Value, or Value.Null
@@ -682,6 +697,8 @@ inline String Interpreter::SourceFile() { return get()->SourceFile; }
 inline void Interpreter::set_SourceFile(String _v) { get()->SourceFile = _v; }
 inline Int32 Interpreter::MaxCallDepth() { return get()->MaxCallDepth; }
 inline void Interpreter::set_MaxCallDepth(Int32 _v) { get()->MaxCallDepth = _v; }
+inline Int64 Interpreter::MemoryLimit() { return get()->MemoryLimit; }
+inline void Interpreter::set_MemoryLimit(Int64 _v) { get()->MemoryLimit = _v; }
 inline String Interpreter::source() { return get()->source; }
 inline void Interpreter::set_source(String _v) { get()->source = _v; }
 inline Parser Interpreter::parser() { return get()->parser; }

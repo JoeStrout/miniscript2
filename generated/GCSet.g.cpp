@@ -12,46 +12,39 @@ Int32 GCSetBaseStorage::AllocItem() {
 	if (_free.Count() > 0) {
 		idx = _free[_free.Count() - 1];
 		_free.RemoveAt(_free.Count() - 1);
-		_inUse[idx]        = Boolean(true);
-		_marked[idx]       = Boolean(false);
-		_retainCounts[idx] = 0;
+		_inUse[idx]  = Boolean(true);
+		_marked[idx] = Boolean(false);
 	} else {
 		idx = _inUse.Count();
 		_inUse.Add(Boolean(true));
 		_marked.Add(Boolean(false));
-		_retainCounts.Add(0);
 		AppendItem();
 	}
 	return idx;
 }
-void GCSetBaseStorage::Retain(Int32 idx) {
-	_retainCounts[idx]++;
-}
-void GCSetBaseStorage::Release(Int32 idx) {
-	_retainCounts[idx]--;
-}
 void GCSetBaseStorage::PrepareForGC() {
 	for (Int32 i = 0; i < _marked.Count(); i++) _marked[i] = Boolean(false);
+	_markedBytes = 0;
 }
 void GCSetBaseStorage::Mark(Int32 idx) {
 	if (_marked[idx]) return;
 	_marked[idx] = Boolean(true);
-	CallMarkChildren(idx);
+	// (Two statements, not one +=: marking the children may add to
+	// _markedBytes too, and C++11 leaves `x += f()` unsequenced.)
+	Int64 size = CallMarkChildren(idx);
+	_markedBytes += size;
 }
-void GCSetBaseStorage::MarkRetained() {
-	for (Int32 i = 0; i < _inUse.Count(); i++) {
-		if (_inUse[i] && _retainCounts[i] > 0) Mark(i);
-	}
+Int64 GCSetBaseStorage::MarkedBytes() {
+	return _markedBytes;
 }
 void GCSetBaseStorage::Sweep() {
 	Int32 count = _inUse.Count();
 	Int32 lastInUse = -1;
 	for (Int32 i = 0; i < count; i++) {
 		if (!_inUse[i]) continue;
-		if (!_marked[i] && _retainCounts[i] == 0) {
+		if (!_marked[i]) {
 			CallOnSweep(i);
-			_inUse[i]        = Boolean(false);
-			_retainCounts[i] = 0;
+			_inUse[i] = Boolean(false);
 			_liveCount--;
 		} else {
 			lastInUse = i;
@@ -69,12 +62,10 @@ void GCSetBaseStorage::Sweep() {
 		trimCapacity = (removed >= TrimCapacityMinSlots && newCount < count / 4);
 		_inUse.RemoveRange(newCount, removed);
 		_marked.RemoveRange(newCount, removed);
-		_retainCounts.RemoveRange(newCount, removed);
 		TruncateItems(newCount, trimCapacity);
 		if (trimCapacity) {
 			_inUse.TrimExcess();
 			_marked.TrimExcess();
-			_retainCounts.TrimExcess();
 		}
 	}
 
@@ -87,7 +78,7 @@ void GCSetBaseStorage::Sweep() {
 	if (trimCapacity) _free.TrimExcess();
 }
 Boolean GCSetBaseStorage::IsLiveSlot(Int32 idx) {
-	return _inUse[idx] && (_marked[idx] || _retainCounts[idx] > 0);
+	return _inUse[idx] && _marked[idx];
 }
 Int32 GCSetBaseStorage::LiveCount() {
 	return _liveCount;
@@ -99,8 +90,9 @@ Int32 GCSetBaseStorage::SlotCount() {
 GCStringSetStorage::GCStringSetStorage(Int32 initialCapacity ) {
 	_items =  List<GCString>::New(initialCapacity);
 }
-void GCStringSetStorage::CallMarkChildren(Int32 idx) {
+Int64 GCStringSetStorage::CallMarkChildren(Int32 idx) {
 	_items[idx].MarkChildren();
+	return _items[idx].EstimateSize();
 }
 void GCStringSetStorage::CallOnSweep(Int32 idx) {
 	GCString item = _items[idx];
@@ -118,8 +110,9 @@ void GCStringSetStorage::TruncateItems(Int32 newCount,Boolean trimCapacity) {
 GCListSetStorage::GCListSetStorage(Int32 initialCapacity ) {
 	_items =  List<GCList>::New(initialCapacity);
 }
-void GCListSetStorage::CallMarkChildren(Int32 idx) {
+Int64 GCListSetStorage::CallMarkChildren(Int32 idx) {
 	_items[idx].MarkChildren();
+	return _items[idx].EstimateSize();
 }
 void GCListSetStorage::CallOnSweep(Int32 idx) {
 	GCList item = _items[idx];
@@ -142,8 +135,9 @@ void GCListSetStorage::Init(Int32 idx,Int32 capacity) {
 GCMapSetStorage::GCMapSetStorage(Int32 initialCapacity ) {
 	_items =  List<GCMap>::New(initialCapacity);
 }
-void GCMapSetStorage::CallMarkChildren(Int32 idx) {
+Int64 GCMapSetStorage::CallMarkChildren(Int32 idx) {
 	_items[idx].MarkChildren();
+	return _items[idx].EstimateSize();
 }
 void GCMapSetStorage::CallOnSweep(Int32 idx) {
 	GCMap item = _items[idx];
@@ -177,8 +171,9 @@ void GCMapSetStorage::InitAsGlobals(Int32 idx,Globals g) {
 GCErrorSetStorage::GCErrorSetStorage(Int32 initialCapacity ) {
 	_items =  List<GCError>::New(initialCapacity);
 }
-void GCErrorSetStorage::CallMarkChildren(Int32 idx) {
+Int64 GCErrorSetStorage::CallMarkChildren(Int32 idx) {
 	_items[idx].MarkChildren();
+	return _items[idx].EstimateSize();
 }
 void GCErrorSetStorage::CallOnSweep(Int32 idx) {
 	GCError item = _items[idx];
@@ -196,8 +191,9 @@ void GCErrorSetStorage::TruncateItems(Int32 newCount,Boolean trimCapacity) {
 GCHandleSetStorage::GCHandleSetStorage(Int32 initialCapacity ) {
 	_items =  List<GCHandle>::New(initialCapacity);
 }
-void GCHandleSetStorage::CallMarkChildren(Int32 idx) {
+Int64 GCHandleSetStorage::CallMarkChildren(Int32 idx) {
 	_items[idx].MarkChildren();
+	return _items[idx].EstimateSize();
 }
 void GCHandleSetStorage::CallOnSweep(Int32 idx) {
 	GCHandle item = _items[idx];
@@ -215,8 +211,9 @@ void GCHandleSetStorage::TruncateItems(Int32 newCount,Boolean trimCapacity) {
 GCFuncRefSetStorage::GCFuncRefSetStorage(Int32 initialCapacity ) {
 	_items =  List<GCFunction>::New(initialCapacity);
 }
-void GCFuncRefSetStorage::CallMarkChildren(Int32 idx) {
+Int64 GCFuncRefSetStorage::CallMarkChildren(Int32 idx) {
 	_items[idx].MarkChildren();
+	return _items[idx].EstimateSize();
 }
 void GCFuncRefSetStorage::CallOnSweep(Int32 idx) {
 	GCFunction item = _items[idx];

@@ -1488,7 +1488,7 @@ public static class CoreIntrinsics {
 		//    calling yield is polite to the host app or other scripts.
 		f = Intrinsic.Create("yield");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			ctx.vm.yielding = true;
+			ctx.vm.RequestYield();
 			// Control is going back to the host anyway; take the opportunity.
 			GCManager.MaybeCollect(true);
 			return IntrinsicResult.Null;

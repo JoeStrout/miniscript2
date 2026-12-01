@@ -77,7 +77,7 @@ tools/build.sh cpp off  # Force switch-based
 
 - **Always edit C# files** in `cs/` directory, never generated C++ directly, unless trying to pin down some C++-only crash; then you may hack the generated C++ code to gain understanding.
 - **Never edit `notes/DEV_LOG.md`.**  That file is strictly the user's, and is written in the user's own voice; do not add, reword, or remove entries there, even when asked to "update the notes" after a change.  Other files in `notes/` (such as `bugs.md`) are fair game.
-- **Memory management:** runtime Values are handled by the custom mark/sweep GC and need no protection in ordinary code (there is no `GC_PROTECT`; the old shadow stack is gone).  Use `AddRoot`/`RetainValue` only for a Value that must outlive its natural reachability, and `shared_ptr` for host app data.  See [MEMORY_SYSTEMS.md](notes/MEMORY_SYSTEMS.md).
+- **Memory management:** runtime Values are handled by the custom mark/sweep GC and need no protection in ordinary code (there is no `GC_PROTECT`; the old shadow stack is gone).  Use `AddRoot`/`RemoveRoot` only for a Value that must outlive its natural reachability, and `shared_ptr` for host app data.  See [MEMORY_SYSTEMS.md](notes/MEMORY_SYSTEMS.md).
 - **Coding standards:** See [CS_CODING_STANDARDS.md](notes/CS_CODING_STANDARDS.md).
 
 **Transpiling is fine to run.**  The transpiler is now fast, so run it whenever needed, and generally do so after working on the C# code: `tools/build.sh transpile`, then `tools/build.sh cpp`, then test the C++ build (`./build/cpp/miniscript --test`) as well as the C# one.

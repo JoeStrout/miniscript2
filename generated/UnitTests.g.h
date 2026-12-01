@@ -240,6 +240,13 @@ class UnitTests {
 	// the chunking it uses keeps CyclesExecuted exact.  (Replaces issue #36.)
 	public: static Boolean TestRunTimeLimit();
 
+	// Per-VM memory accounting and limits (issue #33): each collection measures
+	// what a VM's roots reach (VM.MemoryUsed), and a VM over its MemoryLimit
+	// stops with an out-of-memory error -- but garbage alone never trips it.
+	private: static Interpreter RunMemoryTest(String source, Int64 limit);
+
+	public: static Boolean TestMemoryLimit();
+
 	// A property setter that arrives in a host dictionary has to be noticed as
 	// the map is born (GCMap.SeedOrder): the host's stores never pass the VM's
 	// assignment path, so a setter nobody noticed would be silently dead -- it

@@ -9,14 +9,13 @@ namespace MiniScript {
 
 //
 // Non-generic abstract base for all GC item pools.
-// Manages bookkeeping metadata (InUse, Marked, RetainCount, free-list).
+// Manages bookkeeping metadata (InUse, Marked, free-list).
 // Subclasses supply the typed item list and the three abstract item operations.
 // Satisfies the IGCSet conceptual interface (see GCInterfaces.cs).
 //
 public abstract class GCSetBase {
 	protected List<Boolean> _inUse = new List<Boolean>();
 	protected List<Boolean> _marked = new List<Boolean>();
-	protected List<Byte> _retainCounts = new List<Byte>();
 	protected List<Int32> _free = new List<Int32>();
 
 	// Slots currently in use.  Maintained incrementally rather than counted on
@@ -26,8 +25,15 @@ public abstract class GCSetBase {
 	// branches, and Sweep), so the tally cannot drift.
 	protected Int32 _liveCount = 0;
 
-	// Subclass calls item[idx].MarkChildren().
-	protected abstract void CallMarkChildren(Int32 idx);
+	// Estimated bytes of the items marked since the last PrepareForGC (see
+	// GCManager's byte accounting).  Mark adds each item's size as it marks it,
+	// so a caller can measure what one set of roots reaches by reading this
+	// before and after marking them.  For the InternedStrings set, which only a
+	// full collection prepares and marks, it keeps its value in between.
+	protected Int64 _markedBytes = 0;
+
+	// Subclass calls item[idx].MarkChildren() and returns item[idx].EstimateSize().
+	protected abstract Int64 CallMarkChildren(Int32 idx);
 
 	// Subclass calls item[idx].OnSweep().
 	protected abstract void CallOnSweep(Int32 idx);
@@ -51,50 +57,38 @@ public abstract class GCSetBase {
 		if (_free.Count > 0) {
 			idx = _free[_free.Count - 1];
 			_free.RemoveAt(_free.Count - 1);
-			_inUse[idx]        = true;
-			_marked[idx]       = false;
-			_retainCounts[idx] = 0;
+			_inUse[idx]  = true;
+			_marked[idx] = false;
 		} else {
 			idx = _inUse.Count;
 			_inUse.Add(true);
 			_marked.Add(false);
-			_retainCounts.Add(0);
 			AppendItem();
 		}
 		return idx;
-	}
-
-	// ── Retain / Release ─────────────────────────────────────────────────────
-
-	public void Retain(Int32 idx) {
-		if (_retainCounts[idx] == 255) throw new InvalidOperationException("GCSet retained > 255 times"); // CPP: 
-		_retainCounts[idx]++;
-	}
-
-	public void Release(Int32 idx) {
-		if (_retainCounts[idx] == 0) throw new InvalidOperationException("GCSet released more than retained"); // CPP: 
-		_retainCounts[idx]--;
 	}
 
 	// ── IGCSet implementation ─────────────────────────────────────────────────
 
 	public void PrepareForGC() {
 		for (Int32 i = 0; i < _marked.Count; i++) _marked[i] = false;
+		_markedBytes = 0;
 	}
 
 	public void Mark(Int32 idx) {
 		if (_marked[idx]) return;
 		_marked[idx] = true;
-		CallMarkChildren(idx);
+		// (Two statements, not one +=: marking the children may add to
+		// _markedBytes too, and C++11 leaves `x += f()` unsequenced.)
+		Int64 size = CallMarkChildren(idx);
+		_markedBytes += size;
 	}
 
-	public void MarkRetained() {
-		for (Int32 i = 0; i < _inUse.Count; i++) {
-			if (_inUse[i] && _retainCounts[i] > 0) Mark(i);
-		}
+	public Int64 MarkedBytes() {
+		return _markedBytes;
 	}
 
-	// Free every in-use slot that is neither marked nor retained, then give
+	// Free every in-use slot that is not marked, then give
 	// back the free slots at the end of the table.
 	//
 	// Slots cannot be moved -- every Value that refers to one bakes in its
@@ -108,10 +102,9 @@ public abstract class GCSetBase {
 		Int32 lastInUse = -1;
 		for (Int32 i = 0; i < count; i++) {
 			if (!_inUse[i]) continue;
-			if (!_marked[i] && _retainCounts[i] == 0) {
+			if (!_marked[i]) {
 				CallOnSweep(i);
-				_inUse[i]        = false;
-				_retainCounts[i] = 0;
+				_inUse[i] = false;
 				_liveCount--;
 			} else {
 				lastInUse = i;
@@ -129,12 +122,10 @@ public abstract class GCSetBase {
 			trimCapacity = (removed >= TrimCapacityMinSlots && newCount < count / 4);
 			_inUse.RemoveRange(newCount, removed);
 			_marked.RemoveRange(newCount, removed);
-			_retainCounts.RemoveRange(newCount, removed);
 			TruncateItems(newCount, trimCapacity);
 			if (trimCapacity) {
 				_inUse.TrimExcess();
 				_marked.TrimExcess();
-				_retainCounts.TrimExcess();
 			}
 		}
 
@@ -148,9 +139,9 @@ public abstract class GCSetBase {
 	}
 
 	// True if slot idx is currently in use and will survive the next Sweep
-	// (either it was marked this cycle, or it has a non-zero retain count).
+	// (it was marked this cycle).
 	public Boolean IsLiveSlot(Int32 idx) {
-		return _inUse[idx] && (_marked[idx] || _retainCounts[idx] > 0);
+		return _inUse[idx] && _marked[idx];
 	}
 
 	public Int32 LiveCount() {
@@ -173,8 +164,9 @@ public class GCStringSet : GCSetBase {
 		_items = new List<GCString>(initialCapacity);
 	}
 
-	protected override void CallMarkChildren(Int32 idx) {
+	protected override Int64 CallMarkChildren(Int32 idx) {
 		_items[idx].MarkChildren();
+		return _items[idx].EstimateSize();
 	}
 	protected override void CallOnSweep(Int32 idx) {
 		GCString item = _items[idx];
@@ -249,8 +241,9 @@ public class GCListSet : GCSetBase {
 		_items = new List<GCList>(initialCapacity);
 	}
 
-	protected override void CallMarkChildren(Int32 idx) {
+	protected override Int64 CallMarkChildren(Int32 idx) {
 		_items[idx].MarkChildren();
+		return _items[idx].EstimateSize();
 	}
 	protected override void CallOnSweep(Int32 idx) {
 		GCList item = _items[idx];
@@ -301,8 +294,9 @@ public class GCMapSet : GCSetBase {
 		_items = new List<GCMap>(initialCapacity);
 	}
 
-	protected override void CallMarkChildren(Int32 idx) {
+	protected override Int64 CallMarkChildren(Int32 idx) {
 		_items[idx].MarkChildren();
+		return _items[idx].EstimateSize();
 	}
 	protected override void CallOnSweep(Int32 idx) {
 		GCMap item = _items[idx];
@@ -391,8 +385,9 @@ public class GCErrorSet : GCSetBase {
 		_items = new List<GCError>(initialCapacity);
 	}
 
-	protected override void CallMarkChildren(Int32 idx) {
+	protected override Int64 CallMarkChildren(Int32 idx) {
 		_items[idx].MarkChildren();
+		return _items[idx].EstimateSize();
 	}
 	protected override void CallOnSweep(Int32 idx) {
 		GCError item = _items[idx];
@@ -432,8 +427,9 @@ public class GCHandleSet : GCSetBase {
 		_items = new List<GCHandle>(initialCapacity);
 	}
 
-	protected override void CallMarkChildren(Int32 idx) {
+	protected override Int64 CallMarkChildren(Int32 idx) {
 		_items[idx].MarkChildren();
+		return _items[idx].EstimateSize();
 	}
 	protected override void CallOnSweep(Int32 idx) {
 		GCHandle item = _items[idx];
@@ -454,10 +450,11 @@ public class GCHandleSet : GCSetBase {
 	}
 
 	[MethodImpl(AggressiveInlining)]
-	public void SetFields(Int32 idx, object userData, HandleFinalizer callback) {
+	public void SetFields(Int32 idx, object userData, HandleFinalizer callback, Int64 bytes) {
 		GCHandle item = _items[idx];
 		item.UserData = userData;
 		item.Callback = callback;
+		item.Bytes = bytes;
 		_items[idx] = item;
 	}
 }
@@ -471,8 +468,9 @@ public class GCFuncRefSet : GCSetBase {
 		_items = new List<GCFunction>(initialCapacity);
 	}
 
-	protected override void CallMarkChildren(Int32 idx) {
+	protected override Int64 CallMarkChildren(Int32 idx) {
 		_items[idx].MarkChildren();
+		return _items[idx].EstimateSize();
 	}
 	protected override void CallOnSweep(Int32 idx) {
 		GCFunction item = _items[idx];

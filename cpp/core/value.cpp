@@ -73,8 +73,8 @@ Value Value::Lookup(Value key) const {
 }
 
 // 1.x-compatible opaque handle helpers (see value.h).
-Value Value::NewHandle(void* ptr, void (*finalizer)(void*)) {
-	return GCManager::NewHandle(ptr, finalizer);
+Value Value::NewHandle(void* ptr, void (*finalizer)(void*), int64_t bytes) {
+	return GCManager::NewHandle(ptr, finalizer, bytes);
 }
 void* Value::HandlePtr() const {
 	if (!IsHandle()) return nullptr;

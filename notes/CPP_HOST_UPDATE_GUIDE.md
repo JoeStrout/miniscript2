@@ -145,6 +145,33 @@ limit (`maxSeconds` of 0, the default), `Run` reads no clock and behaves as
 before.  `Interpreter::RunUntilDone` now uses this for its `timeLimit`, so a
 host that calls it once per frame no longer needs its own batching.
 
+### Memory limits: `MemoryLimit` and `MemoryUsed()`
+
+Each VM can have a memory limit, in estimated bytes: set `vm.set_MemoryLimit(n)`,
+or `interp.MemoryLimit = n` before compiling (it is copied to each VM the
+interpreter creates, like `MaxCallDepth`).  0, the default, means no limit.
+
+Every garbage collection measures, for each VM, the estimated size of everything
+reachable from it (registers, call frames, globals, and so on); `vm.MemoryUsed()`
+is that figure as of the last collection.  An object reachable from two VMs
+counts only toward the one whose roots were marked first.  A VM found over its
+limit stops at its next instruction with a runtime error ("Out of memory: ...")
+in `vm.Error()`; other VMs are unaffected.  Garbage never counts, since only
+what a collection finds reachable does.
+
+So that the limit is checked in time, a VM with a limit stops itself at a safe
+point once it has allocated about the rest of its limit since the last
+collection, and `Run` collects right there and then carries on with the slice.
+This means **`Run` can now run a garbage collection** (as could `yield` and
+`wait` already).  The usual rule applies: don't hold a GC `Value` in a C++ local
+across a `Run` call unless it's also rooted (or reachable from the script).
+`Run` collects only when it is the outermost `Run` on the thread, never when
+nested in another VM's intrinsic.
+
+If your intrinsic makes the VM yield, call `vm.RequestYield()` rather than
+setting `yielding` directly, so the yield can't be mistaken for one of those
+internal safe-point stops.
+
 ### Host metadata
 
 Set your host identity before the first use of the `version` intrinsic, as in
@@ -654,7 +681,12 @@ if (h.Type() == ValueType::Handle) { ... }
 ```
 
 The finalizer runs during garbage collection, so it replaces MS1's
-destructor-on-last-release; do your `fclose`/`free`/`delete` there.  (If you only
+destructor-on-last-release; do your `fclose`/`free`/`delete` there.
+
+If the handle owns a sizeable buffer, pass its size as a third argument,
+`Value::NewHandle(ptr, finalizer, bytes)`.  Those bytes then count toward the
+GC's byte trigger (so a script making many large buffers is collected promptly)
+and toward the memory use and limit of the VM that holds the handle.  (If you only
 need to stash a raw pointer as data — not own a resource — you can still just
 store it as a number, e.g. `Value((double)(intptr_t)ptr)`.)
 

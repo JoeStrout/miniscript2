@@ -37,6 +37,12 @@ public struct GCString : IGCItem {
 		// strings have no child Values
 	}
 
+	// Approximate bytes this string occupies (see GCManager's byte accounting).
+	// The length is in UTF-8 bytes on C++, UTF-16 code units on C#.
+	public Int64 EstimateSize() {
+		return GCManager.StringOverheadBytes + Data.Length; // CPP: return GCManager::StringOverheadBytes + Data.LengthB();
+	}
+
 	public void OnSweep() {
 		Data = null;
 	}
@@ -85,6 +91,7 @@ public struct GCList : IGCItem {
 	public void Materialize() {
 		if (!Computed) return;
 		Int32 len = (Int32)Items[2].NumericVal();
+		GCManager.NoteAlloc(GCManager.ListItemBytes * len);
 		List<Value> real = new List<Value>(Math.Max(len, 4));
 		for (Int32 i = 0; i < len; i++) real.Add(Get(i));  // Get still reads meta
 		Items    = real;
@@ -97,10 +104,12 @@ public struct GCList : IGCItem {
 		return (Items == null) ? 0 : Items.Count;
 	}
 
-	[MethodImpl(AggressiveInlining)]
+	// (Not inlined: in C++ that would put it in GCItems.g.h, which can't see
+	// GCManager, which includes it.)
 	public void Push(Value v) {
 		if (Computed) Materialize();
 		if (Items == null) Init();
+		GCManager.NoteAlloc(GCManager.ListItemBytes);
 		Items.Add(v);
 	}
 
@@ -142,6 +151,7 @@ public struct GCList : IGCItem {
 		if (index < 0) index += Items.Count + 1;
 		if (index < 0) index = 0;  // (the insert intrinsic checks the range first)
 		if (index > Items.Count) index = Items.Count;
+		GCManager.NoteAlloc(GCManager.ListItemBytes);
 		Items.Insert(index, v);
 	}
 
@@ -173,6 +183,13 @@ public struct GCList : IGCItem {
 			if (Get(i) == item) return i;
 		}
 		return -1;
+	}
+
+	// Approximate bytes this list occupies (see GCManager's byte accounting).
+	// A computed list counts only its three meta-values, which is all it holds.
+	public Int64 EstimateSize() {
+		Int32 n = (Items == null) ? 0 : Items.Count;
+		return GCManager.ListOverheadBytes + GCManager.ListItemBytes * n;
 	}
 
 	public void MarkChildren() {
@@ -324,9 +341,12 @@ public struct GCMap : IGCItem {
 		// existing key must not move it in the order.
 		Int32 before = Items.Count;
 		Items[key] = value;
-		if (Items.Count != before && _order != null) {
-			if (_pos != null) _pos[key] = _order.Count;
-			_order.Add(key);
+		if (Items.Count != before) {
+			GCManager.NoteAlloc(GCManager.MapEntryBytes);
+			if (_order != null) {
+				if (_pos != null) _pos[key] = _order.Count;
+				_order.Add(key);
+			}
 		}
 	}
 
@@ -527,6 +547,15 @@ public struct GCMap : IGCItem {
 		if (_vmb != null) _vmb.MarkChildren();
 	}
 
+	// Approximate bytes this map occupies (see GCManager's byte accounting).
+	// Entries held in a VarMap's registers belong to the VM's stack, so they
+	// are not counted here; the globals map counts its slot table.
+	public Int64 EstimateSize() {
+		Int32 n = (Items == null) ? 0 : Items.Count;
+		if (_gb != null) n = _gb.Count();
+		return GCManager.MapOverheadBytes + GCManager.MapEntryBytes * n;
+	}
+
 	public void OnSweep() {
 		Items  = null;
 		_order = null;
@@ -551,6 +580,10 @@ public struct GCError : IGCItem {
 		GCManager.Mark(Inner);
 		GCManager.Mark(Stack);
 		GCManager.Mark(Isa);
+	}
+
+	public Int64 EstimateSize() {
+		return GCManager.ErrorBytes;
 	}
 
 	[MethodImpl(AggressiveInlining)]
@@ -587,6 +620,12 @@ public struct GCFunction : IGCItem {
 		}
 	}
 
+	// The FuncDef itself (code, constants) is shared, compiled program data, and
+	// is not counted; only the funcref object is.
+	public Int64 EstimateSize() {
+		return GCManager.FuncRefBytes;
+	}
+
 	[MethodImpl(AggressiveInlining)]
 	public void OnSweep() {
 		Func = null;
@@ -602,8 +641,17 @@ public struct GCHandle : IGCItem {
 	public object UserData;
 	public HandleFinalizer Callback;
 
+	// Bytes of host data behind this handle, as declared by the host when it
+	// made the handle (0 if it didn't say), so that data counts toward memory
+	// use and limits like any other.
+	public Int64 Bytes;
+
 	public void MarkChildren() {
 		// handles have no child Values
+	}
+
+	public Int64 EstimateSize() {
+		return GCManager.HandleOverheadBytes + Bytes;
 	}
 
 	[MethodImpl(AggressiveInlining)]
@@ -611,6 +659,7 @@ public struct GCHandle : IGCItem {
 		if (Callback != null) Callback(UserData);
 		UserData = null;
 		Callback = null;
+		Bytes = 0;
 	}
 }
 

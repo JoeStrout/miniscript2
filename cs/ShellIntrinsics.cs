@@ -657,13 +657,13 @@ public static class ShellIntrinsics {
 		//*** BEGIN CS_ONLY ***
 		CsRawBuf buf = new CsRawBuf();
 		buf.Bytes = size > 0 ? new byte[size] : null;
-		return GCManager.NewHandle(buf, RawBufFinalizer);
+		return GCManager.NewHandle(buf, RawBufFinalizer, size);
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
 		CppRawBuf* buf = new CppRawBuf();
 		buf->bytes = size > 0 ? (uint8_t*)calloc(size, 1) : nullptr;
 		buf->length = size;
-		return GCManager::NewHandle(buf, RawBufFinalizer);
+		return GCManager::NewHandle(buf, RawBufFinalizer, size);
 		*** END CPP_ONLY ***/
 	}
 
@@ -1576,7 +1576,7 @@ public static class ShellIntrinsics {
 			byte[] data = System.IO.File.ReadAllBytes(path);
 			CsRawBuf buf = new CsRawBuf();
 			buf.Bytes = data;
-			Value handleVal = GCManager.NewHandle(buf, RawBufFinalizer);
+			Value handleVal = GCManager.NewHandle(buf, RawBufFinalizer, data.Length);
 			return NewRawDataInstance(handleVal);
 		} catch (Exception ex) { return ErrorTypes.FileError("loadRaw: " + ex.Message); }
 		//*** END CS_ONLY ***
@@ -1591,7 +1591,7 @@ public static class ShellIntrinsics {
 		buf->bytes = size > 0 ? (uint8_t*)malloc(size) : nullptr;
 		if (size > 0) fread(buf->bytes, 1, size, f);
 		fclose(f);
-		Value handleVal = GCManager::NewHandle(buf, RawBufFinalizer);
+		Value handleVal = GCManager::NewHandle(buf, RawBufFinalizer, size);
 		return NewRawDataInstance(handleVal);
 		*** END CPP_ONLY ***/
 	}

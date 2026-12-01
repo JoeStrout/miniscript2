@@ -28,7 +28,7 @@ A single `GCManager` owns seven typed object pools:
 | 5    | InternedStrings   | `GCString`  | shorter heap strings; semi-immortal, see §2 |
 | 6    | Handles           | `GCHandle`  | native objects with a dispose hook on sweep |
 
-Each `GCSet<T>` is a struct-of-arrays: the items themselves in one vector, and per-slot GC metadata (in-use, marked, retain count) in tight parallel arrays. Slots are recycled via a free-list stack; the high-water mark grows monotonically.
+Each `GCSet<T>` is a struct-of-arrays: the items themselves in one vector, and per-slot GC metadata (in-use, marked) in tight parallel arrays. Slots are recycled via a free-list stack; the high-water mark grows monotonically.
 
 ### Value encoding
 
@@ -47,10 +47,9 @@ The same bit layout is used on both platforms, so the index in a Value's payload
 `GCManager.CollectGarbage()` runs a textbook mark/sweep:
 
 1. **Prepare** — clear all mark bits across every GCSet.
-2. **Mark roots** — walk the explicit root list (`AddRoot` / `RemoveRoot`).
-3. **Mark retained** — walk each GCSet for slots with `retainCount > 0`.
-4. **Mark via callbacks** — invoke each registered `MarkCallback`. The VM registers one of these in its constructor to mark its register stack, names, and intrinsics table.
-5. **Sweep** — every slot in every GCSet that wasn't marked and has no positive retain count is freed (`OnSweep` runs first, then the slot returns to the free list).
+2. **Mark via callbacks** — invoke each registered `MarkCallback`. The VM registers one of these in its constructor to mark its register stack, names, and intrinsics table.
+3. **Mark roots** — walk the explicit root list (`AddRoot` / `RemoveRoot`). (This comes after the callbacks for the sake of per-VM byte accounting; see below.)
+4. **Sweep** — every slot in every GCSet that wasn't marked is freed (`OnSweep` runs first, then the slot returns to the free list).
 
 `Mark(Value)` is branchless: `_sets[v.GCSetIndex()]->Mark(v.ItemIndex(), *this)`. No switch statement, no virtual dispatch beyond the per-set call.
 
@@ -58,8 +57,9 @@ The same bit layout is used on both platforms, so the index in a Value's payload
 
 Collection never happens *behind* an allocation: `make_list` and friends never collect, so no local Value can be swept out from under an expression in progress. This is what removes the need to protect every local during a function body, and what let the old shadow-stack scaffolding go.
 
-Instead, `GCManager.MaybeCollect(encouraged)` is called at well-defined boundary times and decides there whether to run a cycle. Two independent triggers, whichever fires first:
+Instead, `GCManager.MaybeCollect(encouraged)` is called at well-defined boundary times and decides there whether to run a cycle. Independent triggers, whichever fires first:
 
+- **Bytes allocated.** The estimated bytes allocated since the last collection (see *Byte accounting* below) have reached `GCAllocGrowthFactor` times the live bytes that collection found, with a floor of `GCMinBytesBeforeCollect` (32 MB). This is what catches a script holding a few huge strings, which the slot count below would not notice.
 - **Allocation volume.** Slots in use have grown by `GCAllocGrowthFactor` (1.0, so roughly a doubling) times the number that survived the last collection, with a floor of `GCMinAllocsBeforeCollect` (100000 slots, about 10 MB of small objects) so a small heap is left alone.
 - **Elapsed ticks.** A tick is one ordinary `MaybeCollect(false)` call; the caller defines what a tick means, and a host calling once per frame makes `GCIntervalTicks` (60) read as "about once a second". Live handles scale that interval down toward `GCMinIntervalTicks`, since a handle's cost is its finalizer, not its footprint. An `encouraged` call — a moment the caller knows we were about to idle anyway — uses a shorter interval.
 
@@ -72,14 +72,26 @@ The VM's dispatch loop never calls `MaybeCollect`; that would cost something on 
 
 Both triggers are evaluated only at these calls, never at allocation, so with a long slice (e.g. `RunUntilDone`'s 60 s default) a script that churns through allocations will only be collected at the end of the slice. Within a slice the VM runs in batches of 100,000 instructions (`Interpreter.RunBatchSize`) between clock checks; a yield still stops the VM immediately, so the batch size only bounds how far a slice can overrun its time limit.
 
+The bytes-allocated trigger can also act mid-slice. When `NoteAlloc` sees it reached (or the running VM's memory-limit headroom used up), it asks the running VM to stop at its next instruction; `VM.Run` then collects there, at a safe point, and resumes the slice. That stop rides on the existing `yielding` check, so it costs nothing per instruction. `Run` does this only when it is the outermost `Run` on the thread; inside `RunFunction`, or a `Run` nested in another VM's intrinsic, the collection waits.
+
 No collection runs on the slice that ends in a runtime error, since the script is over anyway. (`vm.Error` is among the VM's roots, so the error stays valid for the host across later collections.)
+
+### Byte accounting
+
+The GC estimates object sizes with rough, platform-independent formulas (constants in `GCManager`): a string is 32 bytes plus its length (UTF-8 bytes on C++, UTF-16 code units on C#), a list 32 plus 8 per element, a map 48 plus 32 per entry, an error 48, a funcref 32, and a handle 32 plus whatever byte count the host declared in `NewHandle`. These feed two numbers:
+
+- **Bytes allocated since the last collection.** `GCManager.NoteAlloc` adds an object's size when it is created, and the growth when a list or map gains an element. This drives the byte trigger above.
+- **Live bytes.** As a collection marks each object, its set adds the object's size to a `MarkedBytes` total. The sum after a collection is `GCManager.LiveBytes()`. Interned strings are marked only by full collections, so their share is as of the last full one.
+
+**Per-VM memory use** comes from the same marking. Mark callbacks run *before* the explicit roots, and the VM's callback reads the marked-bytes totals before and after marking its own roots; the difference is `VM.MemoryUsed` (its interned-string share is updated only by full collections). An object reachable from two VMs counts toward whichever was marked first. Callbacks run before roots because some of a VM's own data is also an explicit root — notably its globals map, which the `Interpreter` roots — and would otherwise count toward no one; mark order has no other effect.
+
+A VM with a `MemoryLimit` that a collection finds over its limit stops at its next instruction with an "Out of memory" runtime error. To make sure the limit is checked in time, `VM.Run` gives `GCManager` the VM's *headroom* — what is left of its limit, but at least an eighth of it — and `NoteAlloc` asks for a collection once the VM has allocated that much. So between checks, a VM's live data plus its new garbage can reach about 1.125 times its limit.
 
 ### Long-lived values
 
-Locals and ephemeral expression results don't need any protection. For values that need to outlive their natural reachability — typically REPL globals, captured closure variables, or values stashed in host-side data structures — there are two options:
+Locals and ephemeral expression results don't need any protection. For values that need to outlive their natural reachability — typically values stashed in host-side data structures — use `AddRoot(v)` / `RemoveRoot(v)`, explicit root-set membership. (`RemoveRoot` searches the list, so it is O(roots); a host with many such values may prefer to keep them in one rooted list or map, or to mark them from its own mark callback.)
 
-- `AddRoot(v)` / `RemoveRoot(v)` — explicit root-set membership.
-- `RetainValue(v)` / `ReleaseValue(v)` — refcount-style; a slot with `retainCount > 0` is unconditionally marked during collection. (C#: `gc.Retain(idx)` on the specific GCSet.)
+There is no retain count. An earlier `RetainValue` was never wired to anything and has been removed.
 
 ### Mark callbacks
 

@@ -5,6 +5,7 @@ using static System.Runtime.CompilerServices.MethodImplOptions;
 // H: #include "GCInterfaces.g.h"
 // H: #include "GCSet.g.h"
 // CPP: #include "value.h"
+// CPP: #include "VM.g.h"
 
 namespace MiniScript {
 
@@ -130,6 +131,59 @@ public static class GCManager {
 	// Interned strings in use just after the last full collection.
 	private static Int32 _internedAfterFullCollect = 0;
 
+	// ── Byte accounting ──────────────────────────────────────────────────────
+	// The GC estimates how many bytes objects occupy, two ways:
+	//
+	//   Allocated since the last collection: every object created or grown adds
+	//   its estimated size to a running counter (NoteAlloc).  This drives the
+	//   byte trigger below, so a script holding a few huge strings is collected
+	//   as promptly as one holding many small lists.  It is a static add, with no
+	//   per-VM work.
+	//
+	//   Live: each collection adds up the sizes of the objects it marks (each
+	//   GCSet keeps a MarkedBytes total).  A VM reads that total before and after
+	//   marking its own roots, which gives its memory use (VM.MemoryUsed) for a
+	//   per-VM limit (VM.MemoryLimit).  An object reachable from two VMs counts
+	//   only toward whichever VM marked it first.  Interned strings are marked
+	//   only by a full collection, so their share is as of the last one.
+	//
+	// The sizes are rough, platform-independent estimates of what each object
+	// costs (a fixed overhead plus so much per element), not exact allocations.
+	public const Int32 StringOverheadBytes = 32;    // plus one per byte (C++) or code unit (C#)
+	public const Int32 ListOverheadBytes = 32;
+	public const Int32 ListItemBytes = 8;
+	public const Int32 MapOverheadBytes = 48;
+	public const Int32 MapEntryBytes = 32;
+	public const Int32 ErrorBytes = 48;
+	public const Int32 FuncRefBytes = 32;
+	public const Int32 HandleOverheadBytes = 32;    // plus the bytes the host declares
+
+	// Byte trigger: collect once the bytes allocated since the last collection
+	// reach GCAllocGrowthFactor times the live bytes it found, with this floor.
+	public static Int64 GCMinBytesBeforeCollect = 32 * 1024 * 1024;
+
+	// Estimated bytes allocated since the last collection.
+	private static Int64 _bytesSinceCollect = 0;
+
+	// Live bytes found by the last collection (interned strings as of the last
+	// full collection), and the byte allowance derived from it.
+	private static Int64 _liveBytes = 0;
+	private static Int64 _collectAllowance = 32 * 1024 * 1024;
+
+	// How much more the running VM may allocate before it should stop at a safe
+	// point to have its memory limit checked, counted from _runHeadroomBase (the
+	// value of _bytesSinceCollect when it was set).  Int64.MaxValue: no limit.
+	private static Int64 _runHeadroom = Int64.MaxValue;
+	private static Int64 _runHeadroomBase = 0;
+
+	// The value of _bytesSinceCollect at which NoteAlloc asks for a collection:
+	// the lesser of the allowance and the running VM's headroom, or
+	// Int64.MaxValue once a request is pending.
+	private static Int64 _allocTrigger = 32 * 1024 * 1024;
+
+	// True from a NoteAlloc request until the next collection.
+	private static Boolean _collectRequested = false;
+
 	private static List<Value> _roots = null;
 
 	// ── Mark callbacks ───────────────────────────────────────────────────────
@@ -169,7 +223,78 @@ public static class GCManager {
 
 	// ── Value factories ──────────────────────────────────────────────────────
 
+	// Note that an object of about `bytes` bytes was just created, or an object
+	// just grew by about that much.  Past the trigger, this asks for a
+	// collection: the running VM (if any) stops at its next instruction so that
+	// VM.Run can collect there, at a safe point.  Collection never happens here,
+	// in the middle of an allocation.
+	[MethodImpl(AggressiveInlining)]
+	public static void NoteAlloc(Int64 bytes) {
+		_bytesSinceCollect += bytes;
+		if (_bytesSinceCollect >= _allocTrigger) RequestCollection();
+	}
+
+	private static void RequestCollection() {
+		_collectRequested = true;
+		_allocTrigger = Int64.MaxValue;		// one request per collection
+		VM.RequestSafePoint();
+	}
+
+	// True when NoteAlloc has asked for a collection that hasn't happened yet.
+	public static Boolean CollectRequested() {
+		return _collectRequested;
+	}
+
+	// Estimated live bytes as of the last collection (interned strings as of
+	// the last full collection).
+	public static Int64 LiveBytes() {
+		return _liveBytes;
+	}
+
+	// Estimated bytes allocated since the last collection.
+	public static Int64 BytesSinceCollect() {
+		return _bytesSinceCollect;
+	}
+
+	// Bytes marked so far in this collection, in every set but InternedStrings.
+	public static Int64 MarkedHeapBytes() {
+		Int64 n = BigStrings.MarkedBytes() + Lists.MarkedBytes() + Maps.MarkedBytes();
+		n += Errors.MarkedBytes() + Functions.MarkedBytes() + Handles.MarkedBytes();
+		return n;
+	}
+
+	// True while a full collection (one that marks interned strings) runs.
+	public static Boolean IsFullCollection() {
+		return _fullCollection;
+	}
+
+	// Let the running VM allocate about `bytes` more (from now) before NoteAlloc
+	// asks for a collection, so its memory limit is checked in time.  Pass
+	// Int64.MaxValue for no limit.  Returns the previous headroom, for a nested
+	// run to restore.  (VM.Run calls this; hosts don't need to.)
+	public static Int64 SetRunHeadroom(Int64 bytes) {
+		Int64 prev = _runHeadroom;
+		_runHeadroom = bytes;
+		_runHeadroomBase = _bytesSinceCollect;
+		UpdateAllocTrigger();
+		return prev;
+	}
+
+	private static void UpdateAllocTrigger() {
+		if (_collectRequested) {
+			_allocTrigger = Int64.MaxValue;
+			return;
+		}
+		Int64 trigger = _collectAllowance;
+		if (_runHeadroom < Int64.MaxValue - _runHeadroomBase) {
+			Int64 runTrigger = _runHeadroomBase + _runHeadroom;
+			if (runTrigger < trigger) trigger = runTrigger;
+		}
+		_allocTrigger = trigger;
+	}
+
 	public static Value NewString(String s) {
+		NoteAlloc(StringOverheadBytes + s.Length); // CPP: NoteAlloc(StringOverheadBytes + s.LengthB());
 		Int32 idx = BigStrings.AllocItem();
 		BigStrings.SetData(idx, s);
 		return Value.make_gc(BigStringSet, idx);
@@ -182,6 +307,7 @@ public static class GCManager {
 		if (_internTable.TryGetValue(s, out idx)) {
 			return Value.make_gc(InternedStringSet, idx);
 		}
+		NoteAlloc(StringOverheadBytes + s.Length); // CPP: NoteAlloc(StringOverheadBytes + s.LengthB());
 		idx = InternedStrings.AllocItem();
 		InternedStrings.SetData(idx, s);
 		_internTable[s] = idx;
@@ -189,6 +315,7 @@ public static class GCManager {
 	}
 
 	public static Value NewList(Int32 capacity = 8) {
+		NoteAlloc(ListOverheadBytes);		// (elements are charged as they're added)
 		Int32 idx = Lists.AllocItem();
 		Lists.Init(idx, capacity);
 		return Value.make_gc(ListSet, idx);
@@ -197,6 +324,7 @@ public static class GCManager {
 	// Create a computed list: element i is baseVal + increment * i, for `length`
 	// elements.  Pass increment = Value.Null to repeat baseVal (for `[x] * n`).
 	public static Value NewComputedList(Value baseVal, Value increment, Int32 length) {
+		NoteAlloc(ListOverheadBytes + 3 * ListItemBytes);
 		Int32 idx = Lists.AllocItem();
 		GCList item = Lists.Get(idx);
 		item.InitComputed(baseVal, increment, length);
@@ -205,6 +333,7 @@ public static class GCManager {
 	}
 
 	public static Value NewMap(Int32 capacity = 8) {
+		NoteAlloc(MapOverheadBytes);		// (entries are charged as they're added)
 		Int32 idx = Maps.AllocItem();
 		Maps.Init(idx, capacity);
 		return Value.make_gc(MapSet, idx);
@@ -215,6 +344,7 @@ public static class GCManager {
 	// to the same underlying table, so later mutations to either are visible
 	// through the other (matching MiniScript 1.x host semantics).
 	public static Value NewMapFromDict(Dictionary<Value, Value> items) {
+		NoteAlloc(MapOverheadBytes + MapEntryBytes * items.Count);
 		Int32 idx = Maps.AllocItem();
 		Maps.SetItems(idx, items);
 		return Value.make_gc(MapSet, idx);
@@ -225,39 +355,33 @@ public static class GCManager {
 	// null, and every key lives in a slot -- so there is nothing to gather,
 	// rebind, or keep in sync.  See cs/Globals.cs and notes/GLOBALS.md.
 	public static Value NewGlobalsMap(Globals g) {
+		NoteAlloc(MapOverheadBytes);
 		Int32 idx = Maps.AllocItem();
 		Maps.InitAsGlobals(idx, g);
 		return Value.make_gc(MapSet, idx);
 	}
 
 	public static Value NewError(Value message, Value inner, Value stack, Value isa) {
+		NoteAlloc(ErrorBytes);
 		Int32 idx = Errors.AllocItem();
 		Errors.SetFields(idx, message, inner, stack, isa);
 		return Value.make_gc(ErrorSet, idx);
 	}
 
 	public static Value NewFuncRef(FuncDef func, Value outerVars) {
+		NoteAlloc(FuncRefBytes);
 		Int32 idx = Functions.AllocItem();
 		Functions.SetFields(idx, func, outerVars);
 		return Value.make_gc(FunctionSet, idx);
 	}
 
-	public static Value NewHandle(object userData, HandleFinalizer callback) {
+	// bytes: how much host memory userData holds, if the host wants it counted
+	// toward memory use and limits (see GCHandle.Bytes); 0 if not.
+	public static Value NewHandle(object userData, HandleFinalizer callback, Int64 bytes = 0) {
+		NoteAlloc(HandleOverheadBytes + bytes);
 		Int32 idx = Handles.AllocItem();
-		Handles.SetFields(idx, userData, callback);
+		Handles.SetFields(idx, userData, callback, bytes);
 		return Value.make_gc(HandleSet, idx);
-	}
-
-	// ── Retain / Release ─────────────────────────────────────────────────────
-
-	public static void Retain(Value v) {
-		if (!v.IsGCObject()) return;
-		DispatchMark(v.GCSetIndex(), v.ItemIndex());
-	}
-
-	public static void RetainValue(Value v) {
-		if (!v.IsGCObject()) return;
-		DispatchMark(v.GCSetIndex(), v.ItemIndex());
 	}
 
 	// ── Root set ─────────────────────────────────────────────────────────────
@@ -311,7 +435,7 @@ public static class GCManager {
 	}
 
 	// Run a full mark-sweep cycle, including the InternedStrings set.
-	// Interned strings unreachable from roots (and not retained) are removed
+	// Interned strings unreachable from roots are removed
 	// from the intern table and then swept.  Use this for explicit resets,
 	// memory-pressure events, or VM teardown.
 	public static void FullCollectGarbage() {
@@ -337,8 +461,8 @@ public static class GCManager {
 	// unused interned strings: the interned set has grown large, and much larger
 	// than it was after the last full collection (see GCInternMinForFullCollect).
 	//
-	// A collection is not O(live set).  Marking is, but clearing mark bits,
-	// marking retained items, and sweeping each walk every slot, and the sweep
+	// A collection is not O(live set).  Marking is, but clearing mark bits and
+	// sweeping each walk every slot, and the sweep
 	// does real work for each dead object.  Collecting every frame would pay
 	// for the slot walks with nothing to show for it; collecting rarely just
 	// saves the sweep work up into one long pause.
@@ -366,6 +490,13 @@ public static class GCManager {
 		if (interned >= GCInternMinForFullCollect
 				&& interned >= _internedAfterFullCollect * GCInternGrowthForFullCollect) {
 			FullCollectGarbage();
+			return;
+		}
+
+		// Bytes allocated (see NoteAlloc), or a pending request from NoteAlloc
+		// that no VM.Run has been in a position to act on.
+		if (_collectRequested || _bytesSinceCollect >= _collectAllowance) {
+			CollectGarbage();
 			return;
 		}
 
@@ -426,25 +557,21 @@ public static class GCManager {
 		Handles.PrepareForGC();
 		if (includeInterned) InternedStrings.PrepareForGC();
 
-		// 2. Mark from explicit roots.
-		for (Int32 i = 0; i < _roots.Count; i++) Mark(_roots[i]);
-
-		// 2b. Run mark callbacks so VMs (and other providers) can mark their
+		// 2. Run mark callbacks so VMs (and other providers) can mark their
 		// current roots without having to add/remove them on every change.
+		// These come before the explicit roots because a VM measures its memory
+		// use by what its own callback marks first (see Byte accounting above),
+		// and some of a VM's data is also an explicit root -- notably its
+		// globals map, which the Interpreter roots.  Marking order does not
+		// otherwise matter.
 		for (Int32 i = 0; i < _markCallbackFns.Count; i++) {
 			_markCallbackFns[i](_markCallbackData[i]);
 		}
 
-		// 3. Mark retained items (and their children).
-		BigStrings.MarkRetained();
-		Lists.MarkRetained();
-		Maps.MarkRetained();
-		Errors.MarkRetained();
-		Functions.MarkRetained();
-		Handles.MarkRetained();
-		if (includeInterned) InternedStrings.MarkRetained();
+		// 2b. Mark from explicit roots.
+		for (Int32 i = 0; i < _roots.Count; i++) Mark(_roots[i]);
 
-		// 4. Sweep: free everything still unmarked.
+		// 3. Sweep: free everything still unmarked.
 		BigStrings.Sweep();
 		Lists.Sweep();
 		Maps.Sweep();
@@ -452,13 +579,23 @@ public static class GCManager {
 		Functions.Sweep();
 		Handles.Sweep();
 
-		// 5. Full-GC only: remove dead intern-table entries, then sweep.
+		// 4. Full-GC only: remove dead intern-table entries, then sweep.
 		// The table is keyed by string content, so we must purge its
 		// entries before InternedStrings.Sweep() clears the .Data fields.
 		if (includeInterned) SweepInternTable();
 
 		_inUseAfterCollect = InUseCount();
 		if (includeInterned) _internedAfterFullCollect = InternedStrings.LiveCount();
+
+		// Byte accounting: what survived (everything marked), and the allowance
+		// before the byte trigger fires again.
+		_liveBytes = MarkedHeapBytes() + InternedStrings.MarkedBytes();
+		_bytesSinceCollect = 0;
+		_collectRequested = false;
+		_collectAllowance = (Int64)(_liveBytes * GCAllocGrowthFactor);
+		if (_collectAllowance < GCMinBytesBeforeCollect) _collectAllowance = GCMinBytesBeforeCollect;
+		_runHeadroomBase = 0;
+		UpdateAllocTrigger();
 	}
 
 	private static void SweepInternTable() {

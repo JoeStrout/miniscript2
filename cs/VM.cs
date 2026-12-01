@@ -165,6 +165,35 @@ public class VM {
 	// exits of the run loop, so it costs nothing per instruction.
 	public Int64 CyclesExecuted { get; private set; }
 
+	// Memory limit for this VM, in estimated bytes (see GCManager's byte
+	// accounting), or 0 for no limit.  It is checked at each garbage
+	// collection; a VM found over it stops with an "out of memory" runtime
+	// error.  So that a limit is checked in time, a running VM with a limit
+	// stops at a safe point to collect once it has allocated about the rest of
+	// its limit (but at least an eighth of it) since the last collection; Run
+	// does that collection itself.  A new limit takes effect at the next Run.
+	public Int64 MemoryLimit = 0;
+
+	// Estimated bytes this VM was using as of the last garbage collection: what
+	// is reachable from its registers, call frames, globals and so on, except
+	// for objects some other VM (or a host root) reached first.  Interned
+	// (short) strings are counted as of the last full collection.  Cleared by
+	// Reset, and set again by the next collection.
+	public Int64 MemoryUsed { get; private set; }
+
+	// The interned-string part of MemoryUsed, as of the last full collection.
+	private Int64 _internedBytes = 0;
+
+	// Set by a collection that found this VM over MemoryLimit; the error is
+	// raised when the VM next reaches a safe point in Run (see RaiseOutOfMemory).
+	private Boolean _memoryExceeded = false;
+
+	// True when `yielding` was set only to stop RunInner at the next
+	// instruction so that Run can collect garbage or raise an out-of-memory
+	// error there -- not because the script yielded.  Run clears both and
+	// carries on.  Anything that really yields clears this (see RequestYield).
+	private Boolean _safePointYield = false;
+
 	// Set by the `exit` intrinsic: this run has asked its host to shut down,
 	// and with what result code.  Per-VM rather than a host-side static because
 	// a process can have several interpreters running at once -- a REPL driving
@@ -334,7 +363,53 @@ public class VM {
 	private Int32 _runFunctionDepth = 0;
 
 	// Set by the "yield" intrinsic; host app can check and clear this.
+	// To make the VM yield, an intrinsic should call RequestYield rather than set
+	// this directly, so the yield can't be mistaken for an internal safe-point
+	// stop (see _safePointYield) that happened in the same instruction.
 	public bool yielding = false;
+
+	// Yield: stop at the next instruction and return to the host.
+	public void RequestYield() {
+		yielding = true;
+		_safePointYield = false;
+	}
+
+	// Ask the running VM on this thread (if any) to stop at its next
+	// instruction, so that Run can act at a safe point -- collect garbage, or
+	// raise an out-of-memory error.  Unlike a yield, Run then resumes the slice.
+	// (GCManager.NoteAlloc calls this when a collection is due.)
+	public static void RequestSafePoint() {
+		VM vm = _activeVM;
+		if (vm != null) vm.StopForSafePoint();
+	}
+
+	private void StopForSafePoint() {
+		if (yielding) return;	// stopping anyway, and Run checks on the way out
+		yielding = true;
+		_safePointYield = true;
+	}
+
+	// How much more this VM may allocate before Run should collect and check
+	// its memory limit: the rest of the limit, but at least an eighth of it, so
+	// a script running close to its limit doesn't collect every few
+	// instructions.  (So between checks, its live data plus new garbage can
+	// reach about 1.125 times its limit.)
+	private Int64 MemoryHeadroom() {
+		if (MemoryLimit <= 0) return Int64.MaxValue;
+		Int64 headroom = MemoryLimit - MemoryUsed;
+		Int64 minHeadroom = MemoryLimit / 8;
+		if (headroom < minHeadroom) headroom = minHeadroom;
+		return headroom;
+	}
+
+	// Stop with an out-of-memory runtime error.  Call only between
+	// instructions, outside RunInner.
+	private void RaiseOutOfMemory() {
+		_memoryExceeded = false;
+		RaiseRuntimeError(StringUtils.Format("Out of memory: this script is using about {0} bytes, over its limit of {1}",
+			MemoryUsed, MemoryLimit));
+		SaveState(PC, BaseIndex, CurrentFunction);
+	}
 
 	// Wall-clock start time, set in Reset(), used by the "time" intrinsic and
 	// by Run's time limit.  On Apple platforms the C++ build reads
@@ -529,6 +604,9 @@ public class VM {
 	// intrinsics from collection.
 	public static void MarkRoots(object user_data) {
 		VM vm = (VM)user_data; // CPP: VM vm(static_cast<VMStorage*>(user_data)->shared_from_this());
+		// Memory use is whatever this marking reaches first (see MemoryUsed).
+		Int64 heapBytesBefore = GCManager.MarkedHeapBytes();
+		Int64 internedBytesBefore = GCManager.InternedStrings.MarkedBytes();
 		Int32 liveTop = (vm.CurrentFunction != null) ? vm.BaseIndex + vm.CurrentFunction.MaxRegs : 0;
 		for (Int32 i = 0; i < liveTop; i++) {
 			GCManager.Mark(vm.stack[i]);
@@ -562,6 +640,17 @@ public class VM {
 		// Manual-call results saved on the pending-call stack (nested imports).
 		for (Int32 pi = 0; pi < vm._pendingCallStack.Count; pi++) {
 			GCManager.Mark(vm._pendingCallStack[pi].ManualResult);
+		}
+
+		if (GCManager.IsFullCollection()) {
+			vm._internedBytes = GCManager.InternedStrings.MarkedBytes() - internedBytesBefore;
+		}
+		vm.MemoryUsed = GCManager.MarkedHeapBytes() - heapBytesBefore + vm._internedBytes;
+		if (vm.MemoryLimit > 0 && vm.MemoryUsed > vm.MemoryLimit && vm.IsRunning) {
+			// Can't raise the error here, in the middle of a collection (and
+			// perhaps of an intrinsic call); stop at the next instruction instead.
+			vm._memoryExceeded = true;
+			vm.StopForSafePoint();
 		}
 	}
 
@@ -997,6 +1086,15 @@ public class VM {
 		yielding = false;
 		while (_hasPendingManualCall && IsRunning) {
 			RunInner(0, 0);
+			if (_safePointYield) {
+				// Stopped for a safe point, not a yield.  Collecting here isn't safe
+				// (the calling intrinsic may hold Values the GC can't see), so leave
+				// any collection to the outer Run; just check the memory limit.
+				_safePointYield = false;
+				yielding = false;
+				if (_memoryExceeded) RaiseOutOfMemory();
+				continue;
+			}
 			if (yielding && IsRunning) {
 				RaiseRuntimeError("can't yield inside a synchronous callback (RunFunction)");
 				// Attach the stack trace now, at the yield point; RunInner has
@@ -1096,6 +1194,10 @@ public class VM {
 		ExitRequested = false;
 		ExitCode = 0;
 		CyclesExecuted = 0;
+		MemoryUsed = 0;
+		_internedBytes = 0;
+		_memoryExceeded = false;
+		_safePointYield = false;
 		pendingSelf = Value.Null;
 		pendingSuper = Value.Null;
 		hasPendingContext = false;
@@ -1580,7 +1682,7 @@ public class VM {
 		// RunFunction's sentinel, which also must not yield.)
 		// (Inside RunFunction, where _hasPendingManualCall is also set as its
 		// sentinel, we never get here; see above.)
-		if (!_hasPendingManualCall) yielding = true;
+		if (!_hasPendingManualCall) RequestYield();
 		return false;
 	}
 
@@ -1621,6 +1723,15 @@ public class VM {
 		VM previousVM = _activeVM;
 		_activeVM = this;
 
+		// A collection since our last run may have found us over our memory limit.
+		if (_memoryExceeded) {
+			RaiseOutOfMemory();
+			_activeVM = previousVM;
+			return Value.Null;
+		}
+		Int64 prevHeadroom = GCManager.SetRunHeadroom(MemoryHeadroom());
+		Int64 startCycles = CyclesExecuted;
+
 		// If we have a pending intrinsic continuation, handle it.
 		if (_pendingCallback != null) {
 			if (_hasPendingManualCall) {
@@ -1634,6 +1745,7 @@ public class VM {
 					// an intrinsic calling a callback once per list element), run
 					// that now; otherwise return without running any bytecode.
 					if (!_hasPendingManualCall) {
+						GCManager.SetRunHeadroom(prevHeadroom);
 						_activeVM = previousVM;
 						return Value.Null;
 					}
@@ -1664,6 +1776,40 @@ public class VM {
 		}
 
 		Value runResult = RunInner(maxCycles, deadline);
+
+		// Safe-point work.  RunInner may have stopped only so that we could get
+		// here (_safePointYield), or have stopped for its own reasons while a
+		// collection is due.  Collect only in an outermost Run: a Run nested in
+		// another VM's intrinsic may have that intrinsic's Values in host locals,
+		// which the GC can't see, so there we leave the collection for later.
+		while (_safePointYield || _memoryExceeded || (GCManager.CollectRequested() && previousVM == null)) {
+			Boolean resume = _safePointYield;
+			if (_safePointYield) {
+				_safePointYield = false;
+				yielding = false;
+			}
+			if (GCManager.CollectRequested() && previousVM == null) {
+				GCManager.CollectGarbage();
+				GCManager.SetRunHeadroom(MemoryHeadroom());
+			}
+			if (_memoryExceeded) {
+				RaiseOutOfMemory();
+				break;
+			}
+			if (!resume || !IsRunning) break;
+
+			// Carry on with what is left of this slice.
+			UInt32 cyclesLeft = 0;  // (0: no limit)
+			if (maxCycles > 0) {
+				Int64 used = CyclesExecuted - startCycles;
+				if (used >= maxCycles) break;
+				cyclesLeft = (UInt32)(maxCycles - used);
+			}
+			if (deadline > 0 && ElapsedTime() >= deadline) break;
+			runResult = RunInner(cyclesLeft, deadline);
+		}
+
+		GCManager.SetRunHeadroom(prevHeadroom);
 		_activeVM = previousVM;
 		return runResult;
 	}

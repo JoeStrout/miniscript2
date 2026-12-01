@@ -22,6 +22,10 @@ struct GCString {
 
 	public: void MarkChildren();
 
+	// Approximate bytes this string occupies (see GCManager's byte accounting).
+	// The length is in UTF-8 bytes on C++, UTF-16 code units on C#.
+	public: Int64 EstimateSize();
+
 	public: void OnSweep();
 }; // end of struct GCString
 
@@ -56,6 +60,8 @@ struct GCList {
 
 	public: Int32 Count();
 
+	// (Not inlined: in C++ that would put it in GCItems.g.h, which can't see
+	// GCManager, which includes it.)
 	public: void Push(Value v);
 
 	public: Value Get(Int32 i);
@@ -71,6 +77,10 @@ struct GCList {
 	public: Value Pull();
 
 	public: Int32 IndexOf(Value item, Int32 afterIdx);
+
+	// Approximate bytes this list occupies (see GCManager's byte accounting).
+	// A computed list counts only its three meta-values, which is all it holds.
+	public: Int64 EstimateSize();
 
 	public: void MarkChildren();
 
@@ -224,6 +234,11 @@ struct GCMap {
 
 	public: void MarkChildren();
 
+	// Approximate bytes this map occupies (see GCManager's byte accounting).
+	// Entries held in a VarMap's registers belong to the VM's stack, so they
+	// are not counted here; the globals map counts its slot table.
+	public: Int64 EstimateSize();
+
 	public: void OnSweep();
 }; // end of struct GCMap
 
@@ -237,6 +252,8 @@ struct GCError {
 
 	public: void MarkChildren();
 
+	public: Int64 EstimateSize();
+
 	public: void OnSweep();
 }; // end of struct GCError
 
@@ -248,6 +265,10 @@ struct GCFunction {
 
 	public: void MarkChildren();
 
+	// The FuncDef itself (code, constants) is shared, compiled program data, and
+	// is not counted; only the funcref object is.
+	public: Int64 EstimateSize();
+
 	public: void OnSweep();
 }; // end of struct GCFunction
 
@@ -258,8 +279,15 @@ struct GCFunction {
 struct GCHandle {
 	public: object UserData;
 	public: HandleFinalizer Callback;
+	public: Int64 Bytes;
+
+	// Bytes of host data behind this handle, as declared by the host when it
+	// made the handle (0 if it didn't say), so that data counts toward memory
+	// use and limits like any other.
 
 	public: void MarkChildren();
+
+	public: Int64 EstimateSize();
 
 	public: void OnSweep();
 }; // end of struct GCHandle
@@ -274,11 +302,6 @@ inline void GCList::Init(Int32 capacity ) {
 inline Int32 GCList::Count() {
 	if (Computed) return (Int32)Items[2].NumericVal();
 	return (IsNull(Items)) ? 0 : Items.Count();
-}
-inline void GCList::Push(Value v) {
-	if (Computed) Materialize();
-	if (IsNull(Items)) Init();
-	Items.Add(v);
 }
 inline Value GCList::Get(Int32 i) {
 	if (Computed) {
@@ -333,6 +356,7 @@ inline void GCHandle::OnSweep() {
 	if (!IsNull(Callback)) Callback(UserData);
 	UserData = nullptr;
 	Callback = nullptr;
+	Bytes = 0;
 }
 
 } // end of namespace MiniScript

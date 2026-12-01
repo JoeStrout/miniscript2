@@ -3,6 +3,7 @@
 
 #include "GCManager.g.h"
 #include "value.h"
+#include "VM.g.h"
 
 namespace MiniScript {
 
@@ -40,6 +41,22 @@ Int32 GCManager::_inUseAfterCollect = 0;
 Int32 GCManager::GCInternMinForFullCollect = 50000;
 Double GCManager::GCInternGrowthForFullCollect = 2.0;
 Int32 GCManager::_internedAfterFullCollect = 0;
+const Int32 GCManager::StringOverheadBytes = 32; // plus one per byte (C++) or code unit (C#)
+const Int32 GCManager::ListOverheadBytes = 32;
+const Int32 GCManager::ListItemBytes = 8;
+const Int32 GCManager::MapOverheadBytes = 48;
+const Int32 GCManager::MapEntryBytes = 32;
+const Int32 GCManager::ErrorBytes = 48;
+const Int32 GCManager::FuncRefBytes = 32;
+const Int32 GCManager::HandleOverheadBytes = 32; // plus the bytes the host declares
+Int64 GCManager::GCMinBytesBeforeCollect = 32 * 1024 * 1024;
+Int64 GCManager::_bytesSinceCollect = 0;
+Int64 GCManager::_liveBytes = 0;
+Int64 GCManager::_collectAllowance = 32 * 1024 * 1024;
+Int64 GCManager::_runHeadroom = Int64MaxValue;
+Int64 GCManager::_runHeadroomBase = 0;
+Int64 GCManager::_allocTrigger = 32 * 1024 * 1024;
+Boolean GCManager::_collectRequested = Boolean(false);
 List<Value> GCManager::_roots = nullptr;
 List<MarkCallback> GCManager::_markCallbackFns = nullptr;
 List<object> GCManager::_markCallbackData = nullptr;
@@ -68,7 +85,49 @@ void GCManager::Init() {
 	Value::Unassigned = NewFuncRef(unassignedFunc, Value::Null);
 	AddRoot(Value::Unassigned);
 }
+void GCManager::RequestCollection() {
+	_collectRequested = Boolean(true);
+	_allocTrigger = Int64MaxValue;		// one request per collection
+	VM::RequestSafePoint();
+}
+Boolean GCManager::CollectRequested() {
+	return _collectRequested;
+}
+Int64 GCManager::LiveBytes() {
+	return _liveBytes;
+}
+Int64 GCManager::BytesSinceCollect() {
+	return _bytesSinceCollect;
+}
+Int64 GCManager::MarkedHeapBytes() {
+	Int64 n = BigStrings.MarkedBytes() + Lists.MarkedBytes() + Maps.MarkedBytes();
+	n += Errors.MarkedBytes() + Functions.MarkedBytes() + Handles.MarkedBytes();
+	return n;
+}
+Boolean GCManager::IsFullCollection() {
+	return _fullCollection;
+}
+Int64 GCManager::SetRunHeadroom(Int64 bytes) {
+	Int64 prev = _runHeadroom;
+	_runHeadroom = bytes;
+	_runHeadroomBase = _bytesSinceCollect;
+	UpdateAllocTrigger();
+	return prev;
+}
+void GCManager::UpdateAllocTrigger() {
+	if (_collectRequested) {
+		_allocTrigger = Int64MaxValue;
+		return;
+	}
+	Int64 trigger = _collectAllowance;
+	if (_runHeadroom < Int64MaxValue - _runHeadroomBase) {
+		Int64 runTrigger = _runHeadroomBase + _runHeadroom;
+		if (runTrigger < trigger) trigger = runTrigger;
+	}
+	_allocTrigger = trigger;
+}
 Value GCManager::NewString(String s) {
+	NoteAlloc(StringOverheadBytes + s.LengthB());
 	Int32 idx = BigStrings.AllocItem();
 	BigStrings.SetData(idx, s);
 	return Value::make_gc(BigStringSet, idx);
@@ -78,17 +137,20 @@ Value GCManager::InternString(String s) {
 	if (_internTable.TryGetValue(s, &idx)) {
 		return Value::make_gc(InternedStringSet, idx);
 	}
+	NoteAlloc(StringOverheadBytes + s.LengthB());
 	idx = InternedStrings.AllocItem();
 	InternedStrings.SetData(idx, s);
 	_internTable[s] = idx;
 	return Value::make_gc(InternedStringSet, idx);
 }
 Value GCManager::NewList(Int32 capacity ) {
+	NoteAlloc(ListOverheadBytes);		// (elements are charged as they're added)
 	Int32 idx = Lists.AllocItem();
 	Lists.Init(idx, capacity);
 	return Value::make_gc(ListSet, idx);
 }
 Value GCManager::NewComputedList(Value baseVal,Value increment,Int32 length) {
+	NoteAlloc(ListOverheadBytes + 3 * ListItemBytes);
 	Int32 idx = Lists.AllocItem();
 	GCList item = Lists.Get(idx);
 	item.InitComputed(baseVal, increment, length);
@@ -96,42 +158,40 @@ Value GCManager::NewComputedList(Value baseVal,Value increment,Int32 length) {
 	return Value::make_gc(ListSet, idx);
 }
 Value GCManager::NewMap(Int32 capacity ) {
+	NoteAlloc(MapOverheadBytes);		// (entries are charged as they're added)
 	Int32 idx = Maps.AllocItem();
 	Maps.Init(idx, capacity);
 	return Value::make_gc(MapSet, idx);
 }
 Value GCManager::NewMapFromDict(Dictionary<Value, Value> items) {
+	NoteAlloc(MapOverheadBytes + MapEntryBytes * items.Count());
 	Int32 idx = Maps.AllocItem();
 	Maps.SetItems(idx, items);
 	return Value::make_gc(MapSet, idx);
 }
 Value GCManager::NewGlobalsMap(Globals g) {
+	NoteAlloc(MapOverheadBytes);
 	Int32 idx = Maps.AllocItem();
 	Maps.InitAsGlobals(idx, g);
 	return Value::make_gc(MapSet, idx);
 }
 Value GCManager::NewError(Value message,Value inner,Value stack,Value isa) {
+	NoteAlloc(ErrorBytes);
 	Int32 idx = Errors.AllocItem();
 	Errors.SetFields(idx, message, inner, stack, isa);
 	return Value::make_gc(ErrorSet, idx);
 }
 Value GCManager::NewFuncRef(FuncDef func,Value outerVars) {
+	NoteAlloc(FuncRefBytes);
 	Int32 idx = Functions.AllocItem();
 	Functions.SetFields(idx, func, outerVars);
 	return Value::make_gc(FunctionSet, idx);
 }
-Value GCManager::NewHandle(object userData,HandleFinalizer callback) {
+Value GCManager::NewHandle(object userData,HandleFinalizer callback,Int64 bytes ) {
+	NoteAlloc(HandleOverheadBytes + bytes);
 	Int32 idx = Handles.AllocItem();
-	Handles.SetFields(idx, userData, callback);
+	Handles.SetFields(idx, userData, callback, bytes);
 	return Value::make_gc(HandleSet, idx);
-}
-void GCManager::Retain(Value v) {
-	if (!v.IsGCObject()) return;
-	DispatchMark(v.GCSetIndex(), v.ItemIndex());
-}
-void GCManager::RetainValue(Value v) {
-	if (!v.IsGCObject()) return;
-	DispatchMark(v.GCSetIndex(), v.ItemIndex());
 }
 void GCManager::AddRoot(Value v) {
 	_roots.Add(v);
@@ -180,6 +240,13 @@ void GCManager::MaybeCollect(Boolean encouraged ) {
 	if (interned >= GCInternMinForFullCollect
 			&& interned >= _internedAfterFullCollect * GCInternGrowthForFullCollect) {
 		FullCollectGarbage();
+		return;
+	}
+
+	// Bytes allocated (see NoteAlloc), or a pending request from NoteAlloc
+	// that no VM.Run has been in a position to act on.
+	if (_collectRequested || _bytesSinceCollect >= _collectAllowance) {
+		CollectGarbage();
 		return;
 	}
 
@@ -234,25 +301,21 @@ void GCManager::CollectGarbageInternal(Boolean includeInterned) {
 	Handles.PrepareForGC();
 	if (includeInterned) InternedStrings.PrepareForGC();
 
-	// 2. Mark from explicit roots.
-	for (Int32 i = 0; i < _roots.Count(); i++) Mark(_roots[i]);
-
-	// 2b. Run mark callbacks so VMs (and other providers) can mark their
+	// 2. Run mark callbacks so VMs (and other providers) can mark their
 	// current roots without having to add/remove them on every change.
+	// These come before the explicit roots because a VM measures its memory
+	// use by what its own callback marks first (see Byte accounting above),
+	// and some of a VM's data is also an explicit root -- notably its
+	// globals map, which the Interpreter roots.  Marking order does not
+	// otherwise matter.
 	for (Int32 i = 0; i < _markCallbackFns.Count(); i++) {
 		_markCallbackFns[i](_markCallbackData[i]);
 	}
 
-	// 3. Mark retained items (and their children).
-	BigStrings.MarkRetained();
-	Lists.MarkRetained();
-	Maps.MarkRetained();
-	Errors.MarkRetained();
-	Functions.MarkRetained();
-	Handles.MarkRetained();
-	if (includeInterned) InternedStrings.MarkRetained();
+	// 2b. Mark from explicit roots.
+	for (Int32 i = 0; i < _roots.Count(); i++) Mark(_roots[i]);
 
-	// 4. Sweep: free everything still unmarked.
+	// 3. Sweep: free everything still unmarked.
 	BigStrings.Sweep();
 	Lists.Sweep();
 	Maps.Sweep();
@@ -260,13 +323,23 @@ void GCManager::CollectGarbageInternal(Boolean includeInterned) {
 	Functions.Sweep();
 	Handles.Sweep();
 
-	// 5. Full-GC only: remove dead intern-table entries, then sweep.
+	// 4. Full-GC only: remove dead intern-table entries, then sweep.
 	// The table is keyed by string content, so we must purge its
 	// entries before InternedStrings.Sweep() clears the .Data fields.
 	if (includeInterned) SweepInternTable();
 
 	_inUseAfterCollect = InUseCount();
 	if (includeInterned) _internedAfterFullCollect = InternedStrings.LiveCount();
+
+	// Byte accounting: what survived (everything marked), and the allowance
+	// before the byte trigger fires again.
+	_liveBytes = MarkedHeapBytes() + InternedStrings.MarkedBytes();
+	_bytesSinceCollect = 0;
+	_collectRequested = Boolean(false);
+	_collectAllowance = (Int64)(_liveBytes * GCAllocGrowthFactor);
+	if (_collectAllowance < GCMinBytesBeforeCollect) _collectAllowance = GCMinBytesBeforeCollect;
+	_runHeadroomBase = 0;
+	UpdateAllocTrigger();
 }
 void GCManager::SweepInternTable() {
 	List<String> dead =  List<String>::New();

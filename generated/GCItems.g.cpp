@@ -9,6 +9,9 @@ namespace MiniScript {
 void GCString::MarkChildren() {
 	// strings have no child Values
 }
+Int64 GCString::EstimateSize() {
+	return GCManager::StringOverheadBytes + Data.LengthB();
+}
 void GCString::OnSweep() {
 	Data = nullptr;
 }
@@ -24,10 +27,17 @@ void GCList::InitComputed(Value baseVal,Value increment,Int32 length) {
 void GCList::Materialize() {
 	if (!Computed) return;
 	Int32 len = (Int32)Items[2].NumericVal();
+	GCManager::NoteAlloc(GCManager::ListItemBytes * len);
 	List<Value> real =  List<Value>::New(Math::Max(len, 4));
 	for (Int32 i = 0; i < len; i++) real.Add(Get(i));  // Get still reads meta
 	Items    = real;
 	Computed = Boolean(false);
+}
+void GCList::Push(Value v) {
+	if (Computed) Materialize();
+	if (IsNull(Items)) Init();
+	GCManager::NoteAlloc(GCManager::ListItemBytes);
+	Items.Add(v);
 }
 void GCList::Insert(Int32 index,Value v) {
 	if (Computed) Materialize();
@@ -35,6 +45,7 @@ void GCList::Insert(Int32 index,Value v) {
 	if (index < 0) index += Items.Count() + 1;
 	if (index < 0) index = 0;  // (the insert intrinsic checks the range first)
 	if (index > Items.Count()) index = Items.Count();
+	GCManager::NoteAlloc(GCManager::ListItemBytes);
 	Items.Insert(index, v);
 }
 Value GCList::Pop() {
@@ -63,6 +74,10 @@ Int32 GCList::IndexOf(Value item,Int32 afterIdx) {
 		if (Get(i) == item) return i;
 	}
 	return -1;
+}
+Int64 GCList::EstimateSize() {
+	Int32 n = (IsNull(Items)) ? 0 : Items.Count();
+	return GCManager::ListOverheadBytes + GCManager::ListItemBytes * n;
 }
 void GCList::MarkChildren() {
 	// For a computed list this marks [base, increment, length]; the base may
@@ -119,9 +134,12 @@ void GCMap::Set(Value key,Value value) {
 	// existing key must not move it in the order.
 	Int32 before = Items.Count();
 	Items[key] = value;
-	if (Items.Count() != before && !IsNull(_order)) {
-		if (!IsNull(_pos)) _pos[key] = _order.Count();
-		_order.Add(key);
+	if (Items.Count() != before) {
+		GCManager::NoteAlloc(GCManager::MapEntryBytes);
+		if (!IsNull(_order)) {
+			if (!IsNull(_pos)) _pos[key] = _order.Count();
+			_order.Add(key);
+		}
 	}
 }
 Boolean GCMap::Remove(Value key) {
@@ -264,6 +282,11 @@ void GCMap::MarkChildren() {
 	}
 	if (!IsNull(_vmb)) _vmb.MarkChildren();
 }
+Int64 GCMap::EstimateSize() {
+	Int32 n = (IsNull(Items)) ? 0 : Items.Count();
+	if (!IsNull(_gb)) n = _gb.Count();
+	return GCManager::MapOverheadBytes + GCManager::MapEntryBytes * n;
+}
 void GCMap::OnSweep() {
 	Items  = nullptr;
 	_order = nullptr;
@@ -279,6 +302,9 @@ void GCError::MarkChildren() {
 	GCManager::Mark(Inner);
 	GCManager::Mark(Stack);
 	GCManager::Mark(Isa);
+}
+Int64 GCError::EstimateSize() {
+	return GCManager::ErrorBytes;
 }
 
 void GCFunction::MarkChildren() {
@@ -299,9 +325,15 @@ void GCFunction::MarkChildren() {
 		for (Int32 i = 0; i < gnames.Count(); i++) GCManager::Mark(gnames[i]);
 	}
 }
+Int64 GCFunction::EstimateSize() {
+	return GCManager::FuncRefBytes;
+}
 
 void GCHandle::MarkChildren() {
 	// handles have no child Values
+}
+Int64 GCHandle::EstimateSize() {
+	return GCManager::HandleOverheadBytes + Bytes;
 }
 
 } // end of namespace MiniScript

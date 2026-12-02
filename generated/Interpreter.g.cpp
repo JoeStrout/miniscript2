@@ -124,35 +124,11 @@ void InterpreterStorage::Compile() {
 	StartVM();
 }
 List<FuncDef> InterpreterStorage::CompileSource(String source,String fileName,Boolean asImport,Value* error) {
-	*error = Value::Null;
-	if (IsNull(source)) source = "";
-	Parser parser =  Parser::New();
-	parser.Init(source, fileName);
-	List<ASTNode> statements = parser.ParseProgram();
-	parser.RequireComplete();   // no more input is coming; this is not a REPL
-	if (parser.HadError()) {
-		*error = parser.Error();
-		return nullptr;
-	}
-	// Simplify AST (constant folding, etc.)
-	for (Int32 i = 0; i < statements.Count(); i++) {
-		statements[i] = statements[i].Simplify();
-	}
-	BytecodeEmitter emitter =  BytecodeEmitter::New();
-	CodeGenerator generator =  CodeGenerator::New(emitter);
-	generator.set_FileName(fileName);
-	List<FuncDef> functions;
-	if (asImport) {
-		functions = generator.CompileImport(statements, fileName);
-	} else {
-		generator.CompileProgram(statements, "@main");
-		functions = generator.GetFunctions();
-	}
-	if (!generator.Error().IsNull()) {
-		*error = generator.Error();
-		return nullptr;
-	}
-	if (functions.Count() == 0) return nullptr;
+	CompileJob job =  CompileJob::New(source, fileName, asImport);
+	job.Step(Int32MaxValue);
+	*error = job.Error();
+	List<FuncDef> functions = job.Functions();
+	job.Release();
 	return functions;
 }
 CompiledProgram InterpreterStorage::CompileProgram(String source,String fileName,Value* error) {

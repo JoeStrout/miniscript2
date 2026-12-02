@@ -54,6 +54,10 @@ public class CodeGenerator : IASTVisitor {
 	// global-reference table rather than through a register or the constant pool.
 	private Boolean _globalScope;
 
+	// True while compiling the top level of a module for import (between
+	// BeginTopLevel and FinishTopLevel), whose @main returns its locals.
+	private Boolean _isImport;
+
 	// ── The register ceiling ─────────────────────────────────────────────────
 	//
 	// Every register field in the ABC encoding is 8 bits, so no instruction can
@@ -103,6 +107,7 @@ public class CodeGenerator : IASTVisitor {
 		_loopContinueLabels = new List<Int32>();
 		_functions = new List<FuncDef>();
 		_globalScope = false;
+		_isImport = false;
 		_spilledVars = new Dictionary<String, Boolean>();
 		Error = Value.Null;
 	}
@@ -922,39 +927,30 @@ public class CodeGenerator : IASTVisitor {
 	// so the module returns its own top-level locals map as its result.
 	// Returns all compiled functions (index 0 = @main, 1+ = inner functions).
 	public List<FuncDef> CompileImport(List<ASTNode> statements, String funcName) {
-		_regInUse.Clear();
-		_firstAvailable = 0;
-		_maxRegUsed = -1;
-		_variableRegs.Clear();
-		_spilledVars.Clear();
-		_namedStack.Clear();
-		_namedIsReg.Clear();
-		ClearLoopNames();
-		// A module's top-level names are its LOCALS, not globals -- that is the
-		// whole point of returning them as a map -- so this is not global scope.
-		_globalScope = false;
-
-		_functions.Clear();
-		_functions.Add(null);
-
+		BeginTopLevel(true);
 		for (Int32 i = 0; i < statements.Count; i++) {
-			ResetTempRegisters();
-			if (statements[i].Line != 0) _emitter.CurrentLine = statements[i].Line;
-			Int32 resultReg = CompileInto(statements[i], 0);
-			EmitDiscardCheck(statements[i], resultReg);
+			CompileTopLevel(statements[i]);
 		}
-
-		_emitter.EmitA(Opcode.LOCALS_rA, 0, "return locals");
-		_emitter.Emit(Opcode.RETURN, null);
-
-		FuncDef mainFunc = _emitter.Finalize(funcName);
-		mainFunc.FileName = funcName;
-		_functions[0] = mainFunc;
+		FinishTopLevel(funcName);
 		return _functions;
 	}
 
 	// Compile a complete function from a list of statements (program)
 	public FuncDef CompileProgram(List<ASTNode> statements, String funcName) {
+		BeginTopLevel(false);
+		for (Int32 i = 0; i < statements.Count; i++) {
+			CompileTopLevel(statements[i]);
+		}
+		return FinishTopLevel(funcName);
+	}
+
+	// Compile a program's top level (its @main) a statement at a time: call
+	// BeginTopLevel, then CompileTopLevel for each statement, then
+	// FinishTopLevel.  CompileProgram and CompileImport do all three at once;
+	// CompileJob does them in slices.  asImport: a module for import, whose
+	// @main returns its top-level locals (see CompileImport); otherwise a
+	// program, whose top-level names are globals.
+	public void BeginTopLevel(Boolean asImport) {
 		_regInUse.Clear();
 		_firstAvailable = 0;
 		_maxRegUsed = -1;
@@ -968,20 +964,37 @@ public class CodeGenerator : IASTVisitor {
 		_functions.Clear();
 		_functions.Add(null);
 
-		BeginGlobalScope();
-
-		// Compile each statement, putting result into r0
-		for (Int32 i = 0; i < statements.Count; i++) {
-			ResetTempRegisters();
-			if (statements[i].Line != 0) _emitter.CurrentLine = statements[i].Line;
-			Int32 resultReg = CompileInto(statements[i], 0);
-			EmitDiscardCheck(statements[i], resultReg);
+		_isImport = asImport;
+		if (asImport) {
+			// A module's top-level names are its LOCALS, not globals -- that is the
+			// whole point of returning them as a map -- so this is not global scope.
+			_globalScope = false;
+		} else {
+			BeginGlobalScope();
 		}
+	}
 
+	// Compile one top-level statement, putting its result into r0.
+	public void CompileTopLevel(ASTNode statement) {
+		ResetTempRegisters();
+		if (statement.Line != 0) _emitter.CurrentLine = statement.Line;
+		Int32 resultReg = CompileInto(statement, 0);
+		EmitDiscardCheck(statement, resultReg);
+	}
+
+	// Finish the top level begun by BeginTopLevel, and return its @main.
+	public FuncDef FinishTopLevel(String funcName) {
+		if (_isImport) _emitter.EmitA(Opcode.LOCALS_rA, 0, "return locals");
 		_emitter.Emit(Opcode.RETURN, null);
 
 		FuncDef mainFunc = _emitter.Finalize(funcName);
-		mainFunc.FileName = FileName;
+		// A module's @main is named for its file (see Interpreter.CompileSource),
+		// so funcName is the file name there.
+		if (_isImport) {
+			mainFunc.FileName = funcName;
+		} else {
+			mainFunc.FileName = FileName;
+		}
 		_functions[0] = mainFunc;
 		return mainFunc;
 	}

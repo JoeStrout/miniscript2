@@ -687,30 +687,45 @@ ASTNode ParserStorage::ParseStatement() {
 List<ASTNode> ParserStorage::ParseProgram() {
 	List<ASTNode> statements =  List<ASTNode>::New();
 
-	while (_current.Type != TokenType::END_OF_INPUT) {
-		// Skip blank lines
-		while (_current.Type == TokenType::EOL) {
-			Advance();
-		}
-		if (_current.Type == TokenType::END_OF_INPUT) break;
-
-		ASTNode stmt = ParseStatement();
+	while (!AtEnd()) {
+		ASTNode stmt = ParseTopLevelStatement();
 		if (!IsNull(stmt)) {
 			statements.Add(stmt);
-		}
-
-		// Expect EOL or EOF after statement
-		// (block statements like while handle their own EOL consumption)
-		if (_current.Type != TokenType::EOL && _current.Type != TokenType::END_OF_INPUT) {
-			ReportError(Interp("Expected end of line, got: {}", _current.Text));
-			// Try to recover by skipping to next line
-			while (_current.Type != TokenType::EOL && _current.Type != TokenType::END_OF_INPUT) {
-				Advance();
-			}
 		}
 	}
 
 	return statements;
+}
+ASTNode ParserStorage::ParseTopLevelStatement() {
+	// Skip blank lines
+	while (_current.Type == TokenType::EOL) {
+		Advance();
+	}
+	if (_current.Type == TokenType::END_OF_INPUT) return nullptr;
+
+	ASTNode stmt = ParseStatement();
+
+	// Expect EOL or EOF after statement
+	// (block statements like while handle their own EOL consumption)
+	if (_current.Type != TokenType::EOL && _current.Type != TokenType::END_OF_INPUT) {
+		ReportError(Interp("Expected end of line, got: {}", _current.Text));
+		// Try to recover by skipping to next line
+		while (_current.Type != TokenType::EOL && _current.Type != TokenType::END_OF_INPUT) {
+			Advance();
+		}
+	}
+
+	// Skip blank lines, so that CurrentLine is where the next statement starts
+	while (_current.Type == TokenType::EOL) {
+		Advance();
+	}
+	return stmt;
+}
+Boolean ParserStorage::AtEnd() {
+	return _current.Type == TokenType::END_OF_INPUT;
+}
+Int32 ParserStorage::CurrentLine() {
+	return _current.Line;
 }
 ASTNode ParserStorage::Parse(String source) {
 	Init(source);

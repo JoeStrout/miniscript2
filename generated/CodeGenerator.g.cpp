@@ -31,6 +31,7 @@ CodeGeneratorStorage::CodeGeneratorStorage(CodeEmitterBase emitter) {
 	_loopContinueLabels =  List<Int32>::New();
 	_functions =  List<FuncDef>::New();
 	_globalScope = Boolean(false);
+	_isImport = Boolean(false);
 	_spilledVars =  Dictionary<String, Boolean>::New();
 	Error = Value::Null;
 }
@@ -561,37 +562,21 @@ FuncDef CodeGeneratorStorage::CompileFunction(ASTNode ast,String funcName) {
 	return _emitter.Finalize(funcName);
 }
 List<FuncDef> CodeGeneratorStorage::CompileImport(List<ASTNode> statements,String funcName) {
-	_regInUse.Clear();
-	_firstAvailable = 0;
-	_maxRegUsed = -1;
-	_variableRegs.Clear();
-	_spilledVars.Clear();
-	_namedStack.Clear();
-	_namedIsReg.Clear();
-	ClearLoopNames();
-	// A module's top-level names are its LOCALS, not globals -- that is the
-	// whole point of returning them as a map -- so this is not global scope.
-	_globalScope = Boolean(false);
-
-	_functions.Clear();
-	_functions.Add(nullptr);
-
+	BeginTopLevel(Boolean(true));
 	for (Int32 i = 0; i < statements.Count(); i++) {
-		ResetTempRegisters();
-		if (statements[i].Line() != 0) _emitter.set_CurrentLine(statements[i].Line());
-		Int32 resultReg = CompileInto(statements[i], 0);
-		EmitDiscardCheck(statements[i], resultReg);
+		CompileTopLevel(statements[i]);
 	}
-
-	_emitter.EmitA(Opcode::LOCALS_rA, 0, "return locals");
-	_emitter.Emit(Opcode::RETURN, nullptr);
-
-	FuncDef mainFunc = _emitter.Finalize(funcName);
-	mainFunc.set_FileName(funcName);
-	_functions[0] = mainFunc;
+	FinishTopLevel(funcName);
 	return _functions;
 }
 FuncDef CodeGeneratorStorage::CompileProgram(List<ASTNode> statements,String funcName) {
+	BeginTopLevel(Boolean(false));
+	for (Int32 i = 0; i < statements.Count(); i++) {
+		CompileTopLevel(statements[i]);
+	}
+	return FinishTopLevel(funcName);
+}
+void CodeGeneratorStorage::BeginTopLevel(Boolean asImport) {
 	_regInUse.Clear();
 	_firstAvailable = 0;
 	_maxRegUsed = -1;
@@ -605,20 +590,33 @@ FuncDef CodeGeneratorStorage::CompileProgram(List<ASTNode> statements,String fun
 	_functions.Clear();
 	_functions.Add(nullptr);
 
-	BeginGlobalScope();
-
-	// Compile each statement, putting result into r0
-	for (Int32 i = 0; i < statements.Count(); i++) {
-		ResetTempRegisters();
-		if (statements[i].Line() != 0) _emitter.set_CurrentLine(statements[i].Line());
-		Int32 resultReg = CompileInto(statements[i], 0);
-		EmitDiscardCheck(statements[i], resultReg);
+	_isImport = asImport;
+	if (asImport) {
+		// A module's top-level names are its LOCALS, not globals -- that is the
+		// whole point of returning them as a map -- so this is not global scope.
+		_globalScope = Boolean(false);
+	} else {
+		BeginGlobalScope();
 	}
-
+}
+void CodeGeneratorStorage::CompileTopLevel(ASTNode statement) {
+	ResetTempRegisters();
+	if (statement.Line() != 0) _emitter.set_CurrentLine(statement.Line());
+	Int32 resultReg = CompileInto(statement, 0);
+	EmitDiscardCheck(statement, resultReg);
+}
+FuncDef CodeGeneratorStorage::FinishTopLevel(String funcName) {
+	if (_isImport) _emitter.EmitA(Opcode::LOCALS_rA, 0, "return locals");
 	_emitter.Emit(Opcode::RETURN, nullptr);
 
 	FuncDef mainFunc = _emitter.Finalize(funcName);
-	mainFunc.set_FileName(FileName);
+	// A module's @main is named for its file (see Interpreter.CompileSource),
+	// so funcName is the file name there.
+	if (_isImport) {
+		mainFunc.set_FileName(funcName);
+	} else {
+		mainFunc.set_FileName(FileName);
+	}
 	_functions[0] = mainFunc;
 	return mainFunc;
 }

@@ -201,6 +201,30 @@ assembled code), but roots nothing.  For a module to push with
 returns a `CompiledProgram` whose `MainFunction()` is the module's `@main`.
 (`CompileToFunc` returns that `FuncDef` bare, rooting nothing.)
 
+### Compiling a large script in slices: `CompileJob`
+
+Compiling is one uninterruptible call, a few milliseconds for a typical
+file but longer for a very large one.  A host that must not stall that long
+(a server's request thread, a game's main loop) can compile a few lines at a
+time instead:
+```cpp
+CompileJob job = CompileJob::New(source, "big.ms", false);  // true: a module, as CompileModule
+while (!job.Step(500)) { /* other work: run VMs, draw a frame */ }
+CompiledProgram program = job.Program();   // null on an error: see job.Error()
+```
+Each `Step(lineBudget)` parses and compiles top-level statements until it
+has covered at least that many source lines, then returns `false`; it returns
+`true` once the job is done, successfully or not.  A step always does at least
+one whole statement, so one statement that spans many lines (a long function
+definition, or a whole module wrapped in one) is done in a single step.  The
+result, and any error, is exactly what `CompileProgram` (or `CompileModule`)
+would give for the same source.
+
+VMs may collect garbage between steps, so the job roots what it has compiled
+so far, until `Program()` hands that over to the `CompiledProgram`.  To
+abandon a job, drop the last reference to it, or call `Release()`.  As with
+`CompiledProgram`, use it on the thread that owns the GC.
+
 ### Which intrinsics a VM has: `IntrinsicSet`
 
 By default every VM has every registered intrinsic (the core ones, plus any

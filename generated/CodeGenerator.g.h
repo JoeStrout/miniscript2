@@ -38,6 +38,7 @@ class CodeGeneratorStorage : public std::enable_shared_from_this<CodeGeneratorSt
 	private: List<Int32> _loopContinueLabels; // Stack of loop continue labels for continue
 	private: List<FuncDef> _functions; // Compile-time registry of all functions (for naming + disassembly)
 	private: Boolean _globalScope;
+	private: Boolean _isImport;
 	private: static const Int32 MaxRegIndex;
 	private: static const Int32 MaxVarRegIndex;
 	private: Dictionary<String, Boolean> _spilledVars;
@@ -60,6 +61,9 @@ class CodeGeneratorStorage : public std::enable_shared_from_this<CodeGeneratorSt
 	// no register and no NAME op.  Assignments compile to GSTORE and reads to
 	// GLOADC/GLOADV, all of which name the variable through this function's
 	// global-reference table rather than through a register or the constant pool.
+
+	// True while compiling the top level of a module for import (between
+	// BeginTopLevel and FinishTopLevel), whose @main returns its locals.
 
 	// ── The register ceiling ─────────────────────────────────────────────────
 	// Every register field in the ABC encoding is 8 bits, so no instruction can
@@ -406,6 +410,20 @@ class CodeGeneratorStorage : public std::enable_shared_from_this<CodeGeneratorSt
 	// Compile a complete function from a list of statements (program)
 	public: FuncDef CompileProgram(List<ASTNode> statements, String funcName);
 
+	// Compile a program's top level (its @main) a statement at a time: call
+	// BeginTopLevel, then CompileTopLevel for each statement, then
+	// FinishTopLevel.  CompileProgram and CompileImport do all three at once;
+	// CompileJob does them in slices.  asImport: a module for import, whose
+	// @main returns its top-level locals (see CompileImport); otherwise a
+	// program, whose top-level names are globals.
+	public: void BeginTopLevel(Boolean asImport);
+
+	// Compile one top-level statement, putting its result into r0.
+	public: void CompileTopLevel(ASTNode statement);
+
+	// Finish the top level begun by BeginTopLevel, and return its @main.
+	public: FuncDef FinishTopLevel(String funcName);
+
 	// --- Visit methods for each AST node type ---
 
 	public: Int32 Visit(NumberNode node);
@@ -641,6 +659,8 @@ struct CodeGenerator : public IASTVisitor {
 	private: void set__functions(List<FuncDef> _v); // Compile-time registry of all functions (for naming + disassembly)
 	private: Boolean _globalScope();
 	private: void set__globalScope(Boolean _v);
+	private: Boolean _isImport();
+	private: void set__isImport(Boolean _v);
 	private: Int32 MaxRegIndex();
 	private: Int32 MaxVarRegIndex();
 	private: Dictionary<String, Boolean>& _spilledVars();
@@ -666,6 +686,9 @@ struct CodeGenerator : public IASTVisitor {
 	// no register and no NAME op.  Assignments compile to GSTORE and reads to
 	// GLOADC/GLOADV, all of which name the variable through this function's
 	// global-reference table rather than through a register or the constant pool.
+
+	// True while compiling the top level of a module for import (between
+	// BeginTopLevel and FinishTopLevel), whose @main returns its locals.
 
 	// ── The register ceiling ─────────────────────────────────────────────────
 	// Every register field in the ABC encoding is 8 bits, so no instruction can
@@ -1014,6 +1037,20 @@ struct CodeGenerator : public IASTVisitor {
 	// Compile a complete function from a list of statements (program)
 	public: inline FuncDef CompileProgram(List<ASTNode> statements, String funcName);
 
+	// Compile a program's top level (its @main) a statement at a time: call
+	// BeginTopLevel, then CompileTopLevel for each statement, then
+	// FinishTopLevel.  CompileProgram and CompileImport do all three at once;
+	// CompileJob does them in slices.  asImport: a module for import, whose
+	// @main returns its top-level locals (see CompileImport); otherwise a
+	// program, whose top-level names are globals.
+	public: inline void BeginTopLevel(Boolean asImport);
+
+	// Compile one top-level statement, putting its result into r0.
+	public: inline void CompileTopLevel(ASTNode statement);
+
+	// Finish the top level begun by BeginTopLevel, and return its @main.
+	public: inline FuncDef FinishTopLevel(String funcName);
+
 	// --- Visit methods for each AST node type ---
 
 	public: inline Int32 Visit(NumberNode node);
@@ -1243,6 +1280,8 @@ inline List<FuncDef>& CodeGenerator::_functions() { return get()->_functions; } 
 inline void CodeGenerator::set__functions(List<FuncDef> _v) { get()->_functions = _v; } // Compile-time registry of all functions (for naming + disassembly)
 inline Boolean CodeGenerator::_globalScope() { return get()->_globalScope; }
 inline void CodeGenerator::set__globalScope(Boolean _v) { get()->_globalScope = _v; }
+inline Boolean CodeGenerator::_isImport() { return get()->_isImport; }
+inline void CodeGenerator::set__isImport(Boolean _v) { get()->_isImport = _v; }
 inline Int32 CodeGenerator::MaxRegIndex() { return get()->MaxRegIndex; }
 inline Int32 CodeGenerator::MaxVarRegIndex() { return get()->MaxVarRegIndex; }
 inline Dictionary<String, Boolean>& CodeGenerator::_spilledVars() { return get()->_spilledVars; }
@@ -1296,6 +1335,9 @@ inline void CodeGenerator::EmitFreeLoad(Boolean addressOf,Int32 resultReg,String
 inline FuncDef CodeGenerator::CompileFunction(ASTNode ast,String funcName) { return get()->CompileFunction(ast, funcName); }
 inline List<FuncDef> CodeGenerator::CompileImport(List<ASTNode> statements,String funcName) { return get()->CompileImport(statements, funcName); }
 inline FuncDef CodeGenerator::CompileProgram(List<ASTNode> statements,String funcName) { return get()->CompileProgram(statements, funcName); }
+inline void CodeGenerator::BeginTopLevel(Boolean asImport) { return get()->BeginTopLevel(asImport); }
+inline void CodeGenerator::CompileTopLevel(ASTNode statement) { return get()->CompileTopLevel(statement); }
+inline FuncDef CodeGenerator::FinishTopLevel(String funcName) { return get()->FinishTopLevel(funcName); }
 inline Int32 CodeGenerator::Visit(NumberNode node) { return get()->Visit(node); }
 inline Int32 CodeGenerator::Visit(StringNode node) { return get()->Visit(node); }
 inline Int32 CodeGenerator::VisitIdentifier(IdentifierNode node,bool addressOf) { return get()->VisitIdentifier(node, addressOf); }

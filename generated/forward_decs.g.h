@@ -94,6 +94,8 @@ struct GCFunction;
 struct GCHandle;
 struct Interpreter;
 class InterpreterStorage;
+struct CompileJob;
+class CompileJobStorage;
 struct FuncDef;
 class FuncDefStorage;
 struct ASTNode;

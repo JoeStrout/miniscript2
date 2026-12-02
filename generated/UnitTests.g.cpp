@@ -1087,6 +1087,88 @@ Boolean UnitTests::TestCompiledProgram() {
 	if (!ok) IOHelper::Print("TestCompiledProgram FAILED");
 	return ok;
 }
+Int32 UnitTests::StepToEnd(CompileJob job,Int32 lineBudget) {
+	Int32 steps = 0;
+	while (Boolean(true)) {
+		steps = steps + 1;
+		if (job.Step(lineBudget)) break;
+		CollectAndChurn();
+	}
+	return steps;
+}
+Boolean UnitTests::TestCompileJob() {
+	Boolean ok = Boolean(true);
+
+	String src = "tail = \" and this is a string constant long enough to live on the heap\"\n\nf = function(x)\n\treturn x + \" -- also a rather long string constant, in a nested function\"\nend function\ng = function(x)\n\treturn f(x) + tail\nend function\nprint g(\"one\")\n";
+	String expected = "one -- also a rather long string constant, in a nested function and this is a string constant long enough to live on the heap";
+
+	// Budget 1: a step per statement (lines 1-2, 3-5, 6-8, 9).
+	// Budget 3: lines 1-5, 6-8, 9.
+	List<String> output =  List<String>::New();
+	gTestOutput = output;
+	for (Int32 budget = 1; budget <= 3; budget = budget + 2) {
+		CompileJob job =  CompileJob::New(src, "sliced.ms", Boolean(false));
+		Int32 steps = StepToEnd(job, budget);
+		Int32 expectedSteps = 4;
+		if (budget == 3) expectedSteps = 3;
+		ok = ok && Assert(steps == expectedSteps,
+			StringUtils::Format("budget {0}: expected {1} steps, took {2}", budget, expectedSteps, steps));
+		ok = ok && Assert(job.Done() && job.Error().IsNull(), "the job should finish without error");
+		CompiledProgram program = job.Program();
+		ok = ok && Assert(!IsNull(program), "Program() should return the program");
+		if (IsNull(program)) break;
+		FuncDef mainFunc = program.MainFunction();
+		ok = ok && Assert(mainFunc.Name() == "@main", "MainFunction() should be @main");
+		CollectAndChurn();
+		Interpreter interp =  Interpreter::New();
+		interp.set_standardOutput([](String s, Boolean) { gTestOutput.Add(s); });
+		interp.set_errorOutput([](String s, Boolean) { gTestOutput.Add(s); });
+		interp.Reset(program);
+		interp.RunUntilDone(10, Boolean(false));
+		interp.Reset();
+		program.Release();
+	}
+	ok = ok && Assert(output.Count() == 2,
+		StringUtils::Format("expected 2 lines of output, got {0}", output.Count()));
+	for (Int32 i = 0; i < output.Count(); i++) {
+		ok = ok && Assert(output[i] == expected,
+			StringUtils::Format("run {0}: got '{1}'", i, output[i]));
+	}
+
+	// A module, in slices.
+	CompileJob modJob =  CompileJob::New("x = 1\ny = 2\nz = 3\n", "mod.ms", Boolean(true));
+	ok = ok && Assert(StepToEnd(modJob, 1) == 3, "a 3-line module should take 3 steps at budget 1");
+	CompiledProgram module = modJob.Program();
+	ok = ok && Assert(!IsNull(module), "a module job should succeed");
+	if (!IsNull(module)) {
+		FuncDef modMain = module.MainFunction();
+		ok = ok && Assert(modMain.Name() == "mod.ms", "a module's @main is named for its file");
+		module.Release();
+	}
+
+	// A compile error (line 2), then a parse error (line 4): as for a
+	// one-step compile, the parse error is the one reported.
+	CompileJob badJob =  CompileJob::New("f = function\n\tx = x + 1\nend function\ny = (2 +\n", "bad.ms", Boolean(false));
+	StepToEnd(badJob, 1);
+	ok = ok && Assert(badJob.Done(), "a job with errors should still finish");
+	CompiledProgram badProgram = badJob.Program();
+	ok = ok && Assert(IsNull(badProgram), "a job with errors should have no program");
+	String badMsg = StringUtils::Format("{0}", badJob.Error().Message());
+	ok = ok && Assert(badMsg == "Expected ')' after expression",
+		StringUtils::Format("expected the parse error, got '{0}'", badMsg));
+
+	// A released job stops, with no result.
+	CompileJob dropped =  CompileJob::New(src, "dropped.ms", Boolean(false));
+	ok = ok && Assert(!dropped.Step(1), "the first step should not finish the job");
+	dropped.Release();
+	ok = ok && Assert(dropped.Step(1), "a released job should be done");
+	CompiledProgram droppedProgram = dropped.Program();
+	ok = ok && Assert(IsNull(droppedProgram), "a released job should have no program");
+	dropped.Release();   // harmless the second time
+
+	if (!ok) IOHelper::Print("TestCompileJob FAILED");
+	return ok;
+}
 Boolean UnitTests::TestIntrinsicSet() {
 	Boolean ok = Boolean(true);
 	List<String> output =  List<String>::New();
@@ -2592,6 +2674,7 @@ Boolean UnitTests::RunAll() {
 		&& TestREPL()
 		&& TestResetPreservingGlobals()
 		&& TestCompiledProgram()
+		&& TestCompileJob()
 		&& TestIntrinsicSet()
 		&& TestIntrinsicNotes()
 		&& TestTypeMapIsolation()

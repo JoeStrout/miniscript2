@@ -16,6 +16,7 @@ using System.Collections.Generic;
 // H: #include "Bytecode.g.h"
 // H: #include "CodeGenerator.g.h"
 // H: #include "CompiledProgram.g.h"
+// H: #include "CompileJob.g.h"
 // CPP: #include "StringUtils.g.h"
 // CPP: #include "GCManager.g.h"
 // CPP: #include "CS_value_util.h"
@@ -359,37 +360,13 @@ public class Interpreter {
 	// The parse -> simplify -> code-generate pipeline, for a whole program
 	// (asImport false) or a module to import (asImport true).  Returns the
 	// functions, [0] being the entry point; or null on an error, which goes in
-	// `error` (Value.Null on success).
+	// `error` (Value.Null on success).  This is a CompileJob done in one Step.
 	private static List<FuncDef> CompileSource(String source, String fileName, Boolean asImport, out Value error) {
-		error = Value.Null;
-		if (source == null) source = "";
-		Parser parser = new Parser();
-		parser.Init(source, fileName);
-		List<ASTNode> statements = parser.ParseProgram();
-		parser.RequireComplete();   // no more input is coming; this is not a REPL
-		if (parser.HadError()) {
-			error = parser.Error;
-			return null;
-		}
-		// Simplify AST (constant folding, etc.)
-		for (Int32 i = 0; i < statements.Count; i++) {
-			statements[i] = statements[i].Simplify();
-		}
-		BytecodeEmitter emitter = new BytecodeEmitter();
-		CodeGenerator generator = new CodeGenerator(emitter);
-		generator.FileName = fileName;
-		List<FuncDef> functions;
-		if (asImport) {
-			functions = generator.CompileImport(statements, fileName);
-		} else {
-			generator.CompileProgram(statements, "@main");
-			functions = generator.GetFunctions();
-		}
-		if (!generator.Error.IsNull()) {
-			error = generator.Error;
-			return null;
-		}
-		if (functions.Count == 0) return null;
+		CompileJob job = new CompileJob(source, fileName, asImport);
+		job.Step(Int32.MaxValue);
+		error = job.Error;
+		List<FuncDef> functions = job.Functions();
+		job.Release();
 		return functions;
 	}
 

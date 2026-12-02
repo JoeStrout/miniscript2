@@ -74,6 +74,19 @@ class UnitTests {
 	// happens to be running it.  A compile error comes back as a null program.
 	public: static Boolean TestCompiledProgram();
 
+	// ── Compiling in slices (CompileJob) ─────────────────────────────────────────
+
+	// Step a job to completion with the given line budget, collecting garbage
+	// between steps; return how many steps it took.
+	private: static Int32 StepToEnd(CompileJob job, Int32 lineBudget);
+
+	// A program compiled a few lines at a time, with full collections between
+	// slices, runs just as one compiled in one go: what the job has compiled so
+	// far stays alive between steps.  A step stops once it has covered its line
+	// budget, but always does at least one statement.  A parse error still takes
+	// precedence over an earlier compile error, and a released job stops.
+	public: static Boolean TestCompileJob();
+
 	// ── Per-VM intrinsic sets ─────────────────────────────────────────────────
 
 	// A VM has exactly the intrinsics of its IntrinsicSet: no others can be

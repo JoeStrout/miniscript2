@@ -1138,6 +1138,101 @@ public static class UnitTests {
 		return ok;
 	}
 
+	// ── Compiling in slices (CompileJob) ─────────────────────────────────────────
+
+	// Step a job to completion with the given line budget, collecting garbage
+	// between steps; return how many steps it took.
+	private static Int32 StepToEnd(CompileJob job, Int32 lineBudget) {
+		Int32 steps = 0;
+		while (true) {
+			steps = steps + 1;
+			if (job.Step(lineBudget)) break;
+			CollectAndChurn();
+		}
+		return steps;
+	}
+
+	// A program compiled a few lines at a time, with full collections between
+	// slices, runs just as one compiled in one go: what the job has compiled so
+	// far stays alive between steps.  A step stops once it has covered its line
+	// budget, but always does at least one statement.  A parse error still takes
+	// precedence over an earlier compile error, and a released job stops.
+	public static Boolean TestCompileJob() {
+		Boolean ok = true;
+
+		String src = "tail = \" and this is a string constant long enough to live on the heap\"\n\nf = function(x)\n\treturn x + \" -- also a rather long string constant, in a nested function\"\nend function\ng = function(x)\n\treturn f(x) + tail\nend function\nprint g(\"one\")\n";
+		String expected = "one -- also a rather long string constant, in a nested function and this is a string constant long enough to live on the heap";
+
+		// Budget 1: a step per statement (lines 1-2, 3-5, 6-8, 9).
+		// Budget 3: lines 1-5, 6-8, 9.
+		List<String> output = new List<String>();
+		// CPP: gTestOutput = output;
+		for (Int32 budget = 1; budget <= 3; budget = budget + 2) {
+			CompileJob job = new CompileJob(src, "sliced.ms", false);
+			Int32 steps = StepToEnd(job, budget);
+			Int32 expectedSteps = 4;
+			if (budget == 3) expectedSteps = 3;
+			ok = ok && Assert(steps == expectedSteps,
+				StringUtils.Format("budget {0}: expected {1} steps, took {2}", budget, expectedSteps, steps));
+			ok = ok && Assert(job.Done() && job.Error.IsNull(), "the job should finish without error");
+			CompiledProgram program = job.Program();
+			ok = ok && Assert(program != null, "Program() should return the program");
+			if (program == null) break;
+			FuncDef mainFunc = program.MainFunction();
+			ok = ok && Assert(mainFunc.Name == "@main", "MainFunction() should be @main");
+			CollectAndChurn();
+			Interpreter interp = new Interpreter();
+			interp.standardOutput = (String s, bool eol) => { output.Add(s); }; // CPP:
+			// CPP: interp.set_standardOutput([](String s, Boolean) { gTestOutput.Add(s); });
+			interp.errorOutput = (String s, bool eol) => { output.Add(s); }; // CPP:
+			// CPP: interp.set_errorOutput([](String s, Boolean) { gTestOutput.Add(s); });
+			interp.Reset(program);
+			interp.RunUntilDone(10, false);
+			interp.Reset();
+			program.Release();
+		}
+		ok = ok && Assert(output.Count == 2,
+			StringUtils.Format("expected 2 lines of output, got {0}", output.Count));
+		for (Int32 i = 0; i < output.Count; i++) {
+			ok = ok && Assert(output[i] == expected,
+				StringUtils.Format("run {0}: got '{1}'", i, output[i]));
+		}
+
+		// A module, in slices.
+		CompileJob modJob = new CompileJob("x = 1\ny = 2\nz = 3\n", "mod.ms", true);
+		ok = ok && Assert(StepToEnd(modJob, 1) == 3, "a 3-line module should take 3 steps at budget 1");
+		CompiledProgram module = modJob.Program();
+		ok = ok && Assert(module != null, "a module job should succeed");
+		if (module != null) {
+			FuncDef modMain = module.MainFunction();
+			ok = ok && Assert(modMain.Name == "mod.ms", "a module's @main is named for its file");
+			module.Release();
+		}
+
+		// A compile error (line 2), then a parse error (line 4): as for a
+		// one-step compile, the parse error is the one reported.
+		CompileJob badJob = new CompileJob("f = function\n\tx = x + 1\nend function\ny = (2 +\n", "bad.ms", false);
+		StepToEnd(badJob, 1);
+		ok = ok && Assert(badJob.Done(), "a job with errors should still finish");
+		CompiledProgram badProgram = badJob.Program();
+		ok = ok && Assert(badProgram == null, "a job with errors should have no program");
+		String badMsg = StringUtils.Format("{0}", badJob.Error.Message());
+		ok = ok && Assert(badMsg == "Expected ')' after expression",
+			StringUtils.Format("expected the parse error, got '{0}'", badMsg));
+
+		// A released job stops, with no result.
+		CompileJob dropped = new CompileJob(src, "dropped.ms", false);
+		ok = ok && Assert(!dropped.Step(1), "the first step should not finish the job");
+		dropped.Release();
+		ok = ok && Assert(dropped.Step(1), "a released job should be done");
+		CompiledProgram droppedProgram = dropped.Program();
+		ok = ok && Assert(droppedProgram == null, "a released job should have no program");
+		dropped.Release();   // harmless the second time
+
+		if (!ok) IOHelper.Print("TestCompileJob FAILED");
+		return ok;
+	}
+
 	// ── Per-VM intrinsic sets ─────────────────────────────────────────────────
 
 	// A VM has exactly the intrinsics of its IntrinsicSet: no others can be
@@ -2831,6 +2926,7 @@ public static class UnitTests {
 			&& TestREPL()
 			&& TestResetPreservingGlobals()
 			&& TestCompiledProgram()
+			&& TestCompileJob()
 			&& TestIntrinsicSet()
 			&& TestIntrinsicNotes()
 			&& TestTypeMapIsolation()

@@ -19,6 +19,7 @@
 #include "Bytecode.g.h"
 #include "CodeGenerator.g.h"
 #include "CompiledProgram.g.h"
+#include "CompileJob.g.h"
 
 namespace MiniScript {
 typedef void* object;
@@ -233,7 +234,7 @@ class InterpreterStorage : public std::enable_shared_from_this<InterpreterStorag
 	// The parse -> simplify -> code-generate pipeline, for a whole program
 	// (asImport false) or a module to import (asImport true).  Returns the
 	// functions, [0] being the entry point; or null on an error, which goes in
-	// `error` (Value.Null on success).
+	// `error` (Value.Null on success).  This is a CompileJob done in one Step.
 	private: static List<FuncDef> CompileSource(String source, String fileName, Boolean asImport, Value* error);
 
 	// Compile a program, for running (now or later, once or many times) in
@@ -636,7 +637,7 @@ struct Interpreter {
 	// The parse -> simplify -> code-generate pipeline, for a whole program
 	// (asImport false) or a module to import (asImport true).  Returns the
 	// functions, [0] being the entry point; or null on an error, which goes in
-	// `error` (Value.Null on success).
+	// `error` (Value.Null on success).  This is a CompileJob done in one Step.
 	private: static List<FuncDef> CompileSource(String source, String fileName, Boolean asImport, Value* error) { return InterpreterStorage::CompileSource(source, fileName, asImport, error); }
 
 	// Compile a program, for running (now or later, once or many times) in

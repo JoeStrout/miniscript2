@@ -196,6 +196,19 @@ class ParserStorage : public std::enable_shared_from_this<ParserStorage>, public
 	// Returns a list of statement AST nodes
 	public: List<ASTNode> ParseProgram();
 
+	// Parse the next top-level statement of a program, with the end of line
+	// that must follow it, and skip any blank lines after that; so on return,
+	// the parser is at the next statement's first token, or at the end of input.
+	// Returns null if there was no statement.  This is ParseProgram one step at
+	// a time, for a caller that compiles each statement as it goes (CompileJob).
+	public: ASTNode ParseTopLevelStatement();
+
+	// Return whether the parser has reached the end of its input.
+	public: Boolean AtEnd();
+
+	// Return the source line number of the token the parser is looking at.
+	public: Int32 CurrentLine();
+
 	// Parse a complete source string (convenience method)
 	// For single expressions/statements, returns the AST node
 	public: ASTNode Parse(String source);
@@ -407,6 +420,19 @@ struct Parser : public IParser {
 	// Returns a list of statement AST nodes
 	public: inline List<ASTNode> ParseProgram();
 
+	// Parse the next top-level statement of a program, with the end of line
+	// that must follow it, and skip any blank lines after that; so on return,
+	// the parser is at the next statement's first token, or at the end of input.
+	// Returns null if there was no statement.  This is ParseProgram one step at
+	// a time, for a caller that compiles each statement as it goes (CompileJob).
+	public: inline ASTNode ParseTopLevelStatement();
+
+	// Return whether the parser has reached the end of its input.
+	public: inline Boolean AtEnd();
+
+	// Return the source line number of the token the parser is looking at.
+	public: inline Int32 CurrentLine();
+
 	// Parse a complete source string (convenience method)
 	// For single expressions/statements, returns the AST node
 	public: inline ASTNode Parse(String source);
@@ -478,6 +504,9 @@ inline ASTNode Parser::ParseForStatement() { return get()->ParseForStatement(); 
 inline ASTNode Parser::ParseFunctionExpression(Int32 funcLine) { return get()->ParseFunctionExpression(funcLine); }
 inline ASTNode Parser::ParseStatement() { return get()->ParseStatement(); }
 inline List<ASTNode> Parser::ParseProgram() { return get()->ParseProgram(); }
+inline ASTNode Parser::ParseTopLevelStatement() { return get()->ParseTopLevelStatement(); }
+inline Boolean Parser::AtEnd() { return get()->AtEnd(); }
+inline Int32 Parser::CurrentLine() { return get()->CurrentLine(); }
 inline ASTNode Parser::Parse(String source) { return get()->Parse(source); }
 inline String Parser::TokenDescription(Token tok) { return get()->TokenDescription(tok); }
 inline String Parser::GotExpected(String expected) { return get()->GotExpected(expected); }

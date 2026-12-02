@@ -837,30 +837,55 @@ public class Parser : IParser {
 	public List<ASTNode> ParseProgram() {
 		List<ASTNode> statements = new List<ASTNode>();
 
-		while (_current.Type != TokenType.END_OF_INPUT) {
-			// Skip blank lines
-			while (_current.Type == TokenType.EOL) {
-				Advance();
-			}
-			if (_current.Type == TokenType.END_OF_INPUT) break;
-
-			ASTNode stmt = ParseStatement();
+		while (!AtEnd()) {
+			ASTNode stmt = ParseTopLevelStatement();
 			if (stmt != null) {
 				statements.Add(stmt);
-			}
-
-			// Expect EOL or EOF after statement
-			// (block statements like while handle their own EOL consumption)
-			if (_current.Type != TokenType.EOL && _current.Type != TokenType.END_OF_INPUT) {
-				ReportError($"Expected end of line, got: {_current.Text}");
-				// Try to recover by skipping to next line
-				while (_current.Type != TokenType.EOL && _current.Type != TokenType.END_OF_INPUT) {
-					Advance();
-				}
 			}
 		}
 
 		return statements;
+	}
+
+	// Parse the next top-level statement of a program, with the end of line
+	// that must follow it, and skip any blank lines after that; so on return,
+	// the parser is at the next statement's first token, or at the end of input.
+	// Returns null if there was no statement.  This is ParseProgram one step at
+	// a time, for a caller that compiles each statement as it goes (CompileJob).
+	public ASTNode ParseTopLevelStatement() {
+		// Skip blank lines
+		while (_current.Type == TokenType.EOL) {
+			Advance();
+		}
+		if (_current.Type == TokenType.END_OF_INPUT) return null;
+
+		ASTNode stmt = ParseStatement();
+
+		// Expect EOL or EOF after statement
+		// (block statements like while handle their own EOL consumption)
+		if (_current.Type != TokenType.EOL && _current.Type != TokenType.END_OF_INPUT) {
+			ReportError($"Expected end of line, got: {_current.Text}");
+			// Try to recover by skipping to next line
+			while (_current.Type != TokenType.EOL && _current.Type != TokenType.END_OF_INPUT) {
+				Advance();
+			}
+		}
+
+		// Skip blank lines, so that CurrentLine is where the next statement starts
+		while (_current.Type == TokenType.EOL) {
+			Advance();
+		}
+		return stmt;
+	}
+
+	// Return whether the parser has reached the end of its input.
+	public Boolean AtEnd() {
+		return _current.Type == TokenType.END_OF_INPUT;
+	}
+
+	// Return the source line number of the token the parser is looking at.
+	public Int32 CurrentLine() {
+		return _current.Line;
 	}
 
 	// Parse a complete source string (convenience method)

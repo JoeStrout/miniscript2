@@ -23,6 +23,19 @@ void FuncDefStorage::AddInstruction(UInt32 instruction,Int32 lineNumber) {
 		_lineRLELine.Add(lineNumber);
 	}
 }
+Int32 FuncDefStorage::LineTableCount() {
+	return _lineRLEPC.Count();
+}
+Int32 FuncDefStorage::LineTablePC(Int32 i) {
+	return _lineRLEPC[i];
+}
+Int32 FuncDefStorage::LineTableLine(Int32 i) {
+	return _lineRLELine[i];
+}
+void FuncDefStorage::AddLineTableEntry(Int32 pc,Int32 lineNumber) {
+	_lineRLEPC.Add(pc);
+	_lineRLELine.Add(lineNumber);
+}
 Int32 FuncDefStorage::GetLineNumber(Int32 pc) {
 	Int32 result = 0;
 	for (Int32 i = 0; i < _lineRLEPC.Count(); i++) {

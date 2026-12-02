@@ -13,6 +13,7 @@
 #include "CodeEmitter.g.h"
 #include "CodeGenerator.g.h"
 #include "Interpreter.g.h"
+#include "BytecodeFile.g.h"
 #include "Intrinsic.g.h"
 #include "CoreIntrinsics.g.h"
 #include "PerProgram.g.h"
@@ -1167,6 +1168,116 @@ Boolean UnitTests::TestCompileJob() {
 	dropped.Release();   // harmless the second time
 
 	if (!ok) IOHelper::Print("TestCompileJob FAILED");
+	return ok;
+}
+List<Byte> UnitTests::CopyBytes(List<Byte> bytes) {
+	List<Byte> result =  List<Byte>::New(bytes.Count());
+	for (Int32 i = 0; i < bytes.Count(); i++) result.Add(bytes[i]);
+	return result;
+}
+Boolean UnitTests::TestBytecodeFile() {
+	Boolean ok = Boolean(true);
+	String src = "x = 1\nf = function(a=[1, 2], b={\"k\": 3})\n\treturn a.len + b.k\nend function\ny = f\n";
+	Value err;
+	List<Byte> bytes = BytecodeFile::Build(src, "made.ms", &err);
+	ok = ok && Assert(!IsNull(bytes), "Build should succeed");
+	if (IsNull(bytes)) return Boolean(false);
+
+	// The same source always gives the same bytes.
+	List<Byte> again = BytecodeFile::Build(src, "made.ms", &err);
+	Boolean same = (again.Count() == bytes.Count());
+	for (Int32 i = 0; same && i < bytes.Count(); i++) same = (again[i] == bytes[i]);
+	ok = ok && Assert(same, "Build should be deterministic");
+
+	// Load as a program, under a new name.
+	String problem;
+	CompiledProgram program = BytecodeFile::Load(bytes, Boolean(false), "run.ms", Boolean(true), src, &problem);
+	ok = ok && Assert(!IsNull(program), StringUtils::Format("Load as program failed: {0}", problem));
+	if (!IsNull(program)) {
+		FuncDef mainFunc = program.MainFunction();
+		ok = ok && Assert(mainFunc.Name() == "@main", "a program's @main should be @main");
+		ok = ok && Assert(mainFunc.FileName() == "run.ms", "FileName should be the name loaded under");
+		ok = ok && Assert(program.Functions().Count() == 2, "should have @main and f");
+		if (program.Functions().Count() == 2) {
+			FuncDef f = program.Functions()[1];
+			ok = ok && Assert(f.SourceLoc() == "run.ms line 2", StringUtils::Format("SourceLoc renamed: got '{0}'", f.SourceLoc()));
+			ok = ok && Assert(f.ParamNames().Count() == 2, "f should have 2 parameters");
+			ok = ok && Assert(f.ParamDefaults()[0].IsList() && f.ParamDefaults()[0].IsFrozen(), "list default should be a frozen list");
+			ok = ok && Assert(f.ParamDefaults()[1].IsMap() && f.ParamDefaults()[1].IsFrozen(), "map default should be a frozen map");
+		}
+		// Code and line numbers match a fresh compile, function by function.
+		CompiledProgram fresh = Interpreter::CompileProgram(src, "run.ms", &err);
+		Boolean match = (fresh.Functions().Count() == program.Functions().Count());
+		for (Int32 i = 0; match && i < fresh.Functions().Count(); i++) {
+			FuncDef a = fresh.Functions()[i];
+			FuncDef b = program.Functions()[i];
+			match = (a.Code().Count() == b.Code().Count() && a.MaxRegs() == b.MaxRegs()
+				&& a.Constants().Count() == b.Constants().Count() && a.GlobalNames().Count() == b.GlobalNames().Count());
+			for (Int32 pc = 0; match && pc < a.Code().Count(); pc++) {
+				match = (a.Code()[pc] == b.Code()[pc] && a.GetLineNumber(pc) == b.GetLineNumber(pc));
+			}
+		}
+		ok = ok && Assert(match, "loaded code and line numbers should match a fresh compile");
+		fresh.Release();
+		program.Release();
+	}
+
+	// Load as a module: @main is named for its file.
+	CompiledProgram module = BytecodeFile::Load(bytes, Boolean(true), "lib/mod.ms", Boolean(true), src, &problem);
+	ok = ok && Assert(!IsNull(module), StringUtils::Format("Load as module failed: {0}", problem));
+	if (!IsNull(module)) {
+		FuncDef modMain = module.MainFunction();
+		ok = ok && Assert(modMain.Name() == "lib/mod.ms", "a module's @main is named for its file");
+		module.Release();
+	}
+
+	// Differences in line endings don't make the file out of date.
+	String crlf = "x = 1\r\nf = function(a=[1, 2], b={\"k\": 3})\r\n\treturn a.len + b.k\r\nend function\r\ny = f\r\n\r\n";
+	CompiledProgram p2 = BytecodeFile::Load(bytes, Boolean(false), "", Boolean(true), crlf, &problem);
+	ok = ok && Assert(!IsNull(p2), "line endings alone should not matter");
+	if (!IsNull(p2)) p2.Release();
+
+	// A change to the source does.
+	p2 = BytecodeFile::Load(bytes, Boolean(false), "", Boolean(true), src + "z = 2\n", &problem);
+	ok = ok && Assert(IsNull(p2) && problem == "is out of date with its source",
+		StringUtils::Format("changed source: got '{0}'", problem));
+	// ...unless there is no source to compare with.
+	p2 = BytecodeFile::Load(bytes, Boolean(false), "", Boolean(false), "", &problem);
+	ok = ok && Assert(!IsNull(p2), "with no source, the file should load");
+	if (!IsNull(p2)) p2.Release();
+
+	// A different stamp (here, a changed byte in it) is refused.
+	List<Byte> bad = CopyBytes(bytes);
+	bad[10] = (Byte)(bad[10] ^ 1);
+	p2 = BytecodeFile::Load(bad, Boolean(false), "", Boolean(false), "", &problem);
+	ok = ok && Assert(IsNull(p2) && problem == "was compiled by a different version of MiniScript",
+		StringUtils::Format("changed stamp: got '{0}'", problem));
+
+	// A truncated file is refused.
+	bad = CopyBytes(bytes);
+	bad.RemoveAt(bad.Count() - 1);
+	p2 = BytecodeFile::Load(bad, Boolean(false), "", Boolean(false), "", &problem);
+	ok = ok && Assert(IsNull(p2) && problem == "is damaged",
+		StringUtils::Format("truncated: got '{0}'", problem));
+
+	// Something else entirely is refused.
+	bad = BytecodeFile::Utf8Bytes("Dear diary, today I wrote a file called foo.msc");
+	p2 = BytecodeFile::Load(bad, Boolean(false), "", Boolean(false), "", &problem);
+	ok = ok && Assert(IsNull(p2) && problem == "is not a MiniScript bytecode file",
+		StringUtils::Format("not bytecode: got '{0}'", problem));
+
+	// A file with only a program section can't be imported.
+	CompiledProgram compiled = Interpreter::CompileProgram(src, "made.ms", &err);
+	List<Byte> programOnly = BytecodeFile::Save(compiled, nullptr, src, &problem);
+	compiled.Release();
+	p2 = BytecodeFile::Load(programOnly, Boolean(true), "", Boolean(false), "", &problem);
+	ok = ok && Assert(IsNull(p2) && problem == "holds no compiled module",
+		StringUtils::Format("no module: got '{0}'", problem));
+	p2 = BytecodeFile::Load(programOnly, Boolean(false), "", Boolean(false), "", &problem);
+	ok = ok && Assert(!IsNull(p2), "the program section alone should load");
+	if (!IsNull(p2)) p2.Release();
+
+	if (!ok) IOHelper::Print("TestBytecodeFile FAILED");
 	return ok;
 }
 Boolean UnitTests::TestIntrinsicSet() {
@@ -2675,6 +2786,7 @@ Boolean UnitTests::RunAll() {
 		&& TestResetPreservingGlobals()
 		&& TestCompiledProgram()
 		&& TestCompileJob()
+		&& TestBytecodeFile()
 		&& TestIntrinsicSet()
 		&& TestIntrinsicNotes()
 		&& TestTypeMapIsolation()

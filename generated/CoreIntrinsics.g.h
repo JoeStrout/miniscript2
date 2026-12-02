@@ -20,9 +20,13 @@ class CoreIntrinsics {
 	public: static String BuildDate();
 	
 	public: static String PlatformName();
+	public: static const String MiniScriptVersion;
 	public: static String hostName;
 	public: static String hostInfo;
 	public: static String hostVersion;
+
+	// The version of MiniScript itself (as opposed to the host app).  This is
+	// also part of the stamp on compiled bytecode files (see BytecodeFile).
 
 	// Host app identity — set these before the first call to `version`.
 

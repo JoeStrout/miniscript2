@@ -225,6 +225,38 @@ so far, until `Program()` hands that over to the `CompiledProgram`.  To
 abandon a job, drop the last reference to it, or call `Release()`.  As with
 `CompiledProgram`, use it on the thread that owns the GC.
 
+### Saving compiled code: `BytecodeFile`
+
+`BytecodeFile` saves compiled code as bytes (the format of `.msc` files) and
+loads it back, so a host can skip compiling at startup:
+```cpp
+Value error;
+List<Byte> bytes = BytecodeFile::Build(source, "page.ms", &error);   // null on a compile error
+...
+String problem;
+CompiledProgram program = BytecodeFile::Load(bytes, false, "page.ms", true, source, &problem);
+if (IsNull(program)) { /* can't use it ("page.msc " + problem); compile the source instead */ }
+```
+`Build` compiles the source both as a program and as a module, and saves both;
+`Load`'s second argument (`asImport`) picks which one you get.  (`Save` takes
+the two `CompiledProgram`s, either of which may be null, if you've compiled
+them yourself.)  `LoadFunctions` is `Load` without the `CompiledProgram`, for
+pushing a module at once, like `CompileToFunc`.
+
+The bytes are a cache, not an interchange format.  Each file is stamped with
+the exact MiniScript version, file format version, and opcode set that made
+it, and `Load` refuses a file with any other stamp, so recompile after
+upgrading MiniScript.  When you pass the current source (`hasSource` true),
+`Load` also refuses a file not compiled from that same source.  Pass the
+name the script should go by in stack traces and error messages; the loaded
+code uses it, as if compiled under that name.  Bytecode is trusted input:
+`Load` checks the file's structure, not the code itself, so load only files
+you made.
+
+How the command-line host uses `.msc` files (see `docs/CommandLine.md`) is
+up to it, and lives in `CompiledScripts`, not `BytecodeFile`; your host can
+have its own policy.
+
 ### Which intrinsics a VM has: `IntrinsicSet`
 
 By default every VM has every registered intrinsic (the core ones, plus any

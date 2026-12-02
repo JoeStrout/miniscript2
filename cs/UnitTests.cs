@@ -14,6 +14,7 @@ using System.Collections.Generic;
 // CPP: #include "CodeEmitter.g.h"
 // CPP: #include "CodeGenerator.g.h"
 // CPP: #include "Interpreter.g.h"
+// CPP: #include "BytecodeFile.g.h"
 // CPP: #include "Intrinsic.g.h"
 // CPP: #include "CoreIntrinsics.g.h"
 // CPP: #include "PerProgram.g.h"
@@ -1230,6 +1231,123 @@ public static class UnitTests {
 		dropped.Release();   // harmless the second time
 
 		if (!ok) IOHelper.Print("TestCompileJob FAILED");
+		return ok;
+	}
+
+	// ── Bytecode files ────────────────────────────────────────────────────────
+
+	// A copy of a byte list (List copies share their items in C++).
+	private static List<Byte> CopyBytes(List<Byte> bytes) {
+		List<Byte> result = new List<Byte>(bytes.Count);
+		for (Int32 i = 0; i < bytes.Count; i++) result.Add(bytes[i]);
+		return result;
+	}
+
+	// Saving compiled code (BytecodeFile.Build/Save) and loading it back, and
+	// the checks that refuse a file that can't be used.
+	public static Boolean TestBytecodeFile() {
+		Boolean ok = true;
+		String src = "x = 1\nf = function(a=[1, 2], b={\"k\": 3})\n\treturn a.len + b.k\nend function\ny = f\n";
+		Value err;
+		List<Byte> bytes = BytecodeFile.Build(src, "made.ms", out err);
+		ok = ok && Assert(bytes != null, "Build should succeed");
+		if (bytes == null) return false;
+
+		// The same source always gives the same bytes.
+		List<Byte> again = BytecodeFile.Build(src, "made.ms", out err);
+		Boolean same = (again.Count == bytes.Count);
+		for (Int32 i = 0; same && i < bytes.Count; i++) same = (again[i] == bytes[i]);
+		ok = ok && Assert(same, "Build should be deterministic");
+
+		// Load as a program, under a new name.
+		String problem;
+		CompiledProgram program = BytecodeFile.Load(bytes, false, "run.ms", true, src, out problem);
+		ok = ok && Assert(program != null, StringUtils.Format("Load as program failed: {0}", problem));
+		if (program != null) {
+			FuncDef mainFunc = program.MainFunction();
+			ok = ok && Assert(mainFunc.Name == "@main", "a program's @main should be @main");
+			ok = ok && Assert(mainFunc.FileName == "run.ms", "FileName should be the name loaded under");
+			ok = ok && Assert(program.Functions.Count == 2, "should have @main and f");
+			if (program.Functions.Count == 2) {
+				FuncDef f = program.Functions[1];
+				ok = ok && Assert(f.SourceLoc == "run.ms line 2", StringUtils.Format("SourceLoc renamed: got '{0}'", f.SourceLoc));
+				ok = ok && Assert(f.ParamNames.Count == 2, "f should have 2 parameters");
+				ok = ok && Assert(f.ParamDefaults[0].IsList() && f.ParamDefaults[0].IsFrozen(), "list default should be a frozen list");
+				ok = ok && Assert(f.ParamDefaults[1].IsMap() && f.ParamDefaults[1].IsFrozen(), "map default should be a frozen map");
+			}
+			// Code and line numbers match a fresh compile, function by function.
+			CompiledProgram fresh = Interpreter.CompileProgram(src, "run.ms", out err);
+			Boolean match = (fresh.Functions.Count == program.Functions.Count);
+			for (Int32 i = 0; match && i < fresh.Functions.Count; i++) {
+				FuncDef a = fresh.Functions[i];
+				FuncDef b = program.Functions[i];
+				match = (a.Code.Count == b.Code.Count && a.MaxRegs == b.MaxRegs
+					&& a.Constants.Count == b.Constants.Count && a.GlobalNames.Count == b.GlobalNames.Count);
+				for (Int32 pc = 0; match && pc < a.Code.Count; pc++) {
+					match = (a.Code[pc] == b.Code[pc] && a.GetLineNumber(pc) == b.GetLineNumber(pc));
+				}
+			}
+			ok = ok && Assert(match, "loaded code and line numbers should match a fresh compile");
+			fresh.Release();
+			program.Release();
+		}
+
+		// Load as a module: @main is named for its file.
+		CompiledProgram module = BytecodeFile.Load(bytes, true, "lib/mod.ms", true, src, out problem);
+		ok = ok && Assert(module != null, StringUtils.Format("Load as module failed: {0}", problem));
+		if (module != null) {
+			FuncDef modMain = module.MainFunction();
+			ok = ok && Assert(modMain.Name == "lib/mod.ms", "a module's @main is named for its file");
+			module.Release();
+		}
+
+		// Differences in line endings don't make the file out of date.
+		String crlf = "x = 1\r\nf = function(a=[1, 2], b={\"k\": 3})\r\n\treturn a.len + b.k\r\nend function\r\ny = f\r\n\r\n";
+		CompiledProgram p2 = BytecodeFile.Load(bytes, false, "", true, crlf, out problem);
+		ok = ok && Assert(p2 != null, "line endings alone should not matter");
+		if (p2 != null) p2.Release();
+
+		// A change to the source does.
+		p2 = BytecodeFile.Load(bytes, false, "", true, src + "z = 2\n", out problem);
+		ok = ok && Assert(p2 == null && problem == "is out of date with its source",
+			StringUtils.Format("changed source: got '{0}'", problem));
+		// ...unless there is no source to compare with.
+		p2 = BytecodeFile.Load(bytes, false, "", false, "", out problem);
+		ok = ok && Assert(p2 != null, "with no source, the file should load");
+		if (p2 != null) p2.Release();
+
+		// A different stamp (here, a changed byte in it) is refused.
+		List<Byte> bad = CopyBytes(bytes);
+		bad[10] = (Byte)(bad[10] ^ 1);
+		p2 = BytecodeFile.Load(bad, false, "", false, "", out problem);
+		ok = ok && Assert(p2 == null && problem == "was compiled by a different version of MiniScript",
+			StringUtils.Format("changed stamp: got '{0}'", problem));
+
+		// A truncated file is refused.
+		bad = CopyBytes(bytes);
+		bad.RemoveAt(bad.Count - 1);
+		p2 = BytecodeFile.Load(bad, false, "", false, "", out problem);
+		ok = ok && Assert(p2 == null && problem == "is damaged",
+			StringUtils.Format("truncated: got '{0}'", problem));
+
+		// Something else entirely is refused.
+		bad = BytecodeFile.Utf8Bytes("Dear diary, today I wrote a file called foo.msc");
+		p2 = BytecodeFile.Load(bad, false, "", false, "", out problem);
+		ok = ok && Assert(p2 == null && problem == "is not a MiniScript bytecode file",
+			StringUtils.Format("not bytecode: got '{0}'", problem));
+
+		// A file with only a program section can't be imported.
+		CompiledProgram compiled = Interpreter.CompileProgram(src, "made.ms", out err);
+		List<Byte> programOnly = BytecodeFile.Save(compiled, null, src, out problem);
+		compiled.Release();
+		p2 = BytecodeFile.Load(programOnly, true, "", false, "", out problem);
+		ok = ok && Assert(p2 == null && problem == "holds no compiled module",
+			StringUtils.Format("no module: got '{0}'", problem));
+		p2 = BytecodeFile.Load(programOnly, false, "", false, "", out problem);
+		ok = ok && Assert(p2 != null, "the program section alone should load");
+		if (p2 != null) p2.Release();
+
+		if (!ok) IOHelper.Print("TestBytecodeFile FAILED");
 		return ok;
 	}
 
@@ -2927,6 +3045,7 @@ public static class UnitTests {
 			&& TestResetPreservingGlobals()
 			&& TestCompiledProgram()
 			&& TestCompileJob()
+			&& TestBytecodeFile()
 			&& TestIntrinsicSet()
 			&& TestIntrinsicNotes()
 			&& TestTypeMapIsolation()

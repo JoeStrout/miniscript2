@@ -253,7 +253,102 @@ public static class IOHelper {
 		*** END CPP_ONLY ***/
 		return lines;
 	}
-	
+
+	// Return whether a file exists (and can be opened for reading).
+	public static Boolean FileExists(String filePath) {
+		//*** BEGIN CS_ONLY ***
+		return System.IO.File.Exists(filePath);
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		FILE* f = fopen(filePath.c_str(), "rb");
+		if (!f) return false;
+		fclose(f);
+		return true;
+		*** END CPP_ONLY ***/
+	}
+
+	// Read a whole file as bytes.  Returns null if it can't be read.
+	public static List<Byte> ReadBytes(String filePath) {
+		//*** BEGIN CS_ONLY ***
+		try {
+			return new List<Byte>(System.IO.File.ReadAllBytes(filePath));
+		} catch (Exception) {
+			return null;
+		}
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		FILE* f = fopen(filePath.c_str(), "rb");
+		if (!f) return List<Byte>();
+		List<Byte> result = List<Byte>::New();
+		unsigned char buf[4096];
+		size_t n;
+		while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+			for (size_t i = 0; i < n; i++) result.Add(buf[i]);
+		}
+		bool failed = ferror(f) != 0;
+		fclose(f);
+		if (failed) return List<Byte>();
+		return result;
+		*** END CPP_ONLY ***/
+	}
+
+	// Write bytes to a file, replacing it in a single step: the data goes to a
+	// temporary file beside it, which is then renamed into place, so nobody
+	// reading the file ever sees it half written.  Returns true on success.
+	public static Boolean WriteBytesAtomic(String filePath, List<Byte> bytes) {
+		String tempPath = filePath + ".tmp";
+		//*** BEGIN CS_ONLY ***
+		try {
+			System.IO.File.WriteAllBytes(tempPath, bytes.ToArray());
+			System.IO.File.Move(tempPath, filePath, true);
+			return true;
+		} catch (Exception) {
+			try { System.IO.File.Delete(tempPath); } catch (Exception) {}
+			return false;
+		}
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		FILE* f = fopen(tempPath.c_str(), "wb");
+		if (!f) return false;
+		bool ok = true;
+		unsigned char buf[4096];
+		Int32 count = bytes.Count();
+		Int32 pos = 0;
+		while (ok && pos < count) {
+			Int32 n = count - pos;
+			if (n > (Int32)sizeof(buf)) n = (Int32)sizeof(buf);
+			for (Int32 i = 0; i < n; i++) buf[i] = bytes[pos + i];
+			if (fwrite(buf, 1, (size_t)n, f) != (size_t)n) ok = false;
+			pos += n;
+		}
+		if (fclose(f) != 0) ok = false;
+		if (ok) ok = RenameFile(tempPath, filePath);
+		if (!ok) remove(tempPath.c_str());
+		return ok;
+		*** END CPP_ONLY ***/
+	}
+
+	// Rename (move) a file, replacing any file already at newPath.
+	// Returns true on success.
+	public static Boolean RenameFile(String oldPath, String newPath) {
+		//*** BEGIN CS_ONLY ***
+		try {
+			System.IO.File.Move(oldPath, newPath, true);
+			return true;
+		} catch (Exception) {
+			return false;
+		}
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		#ifdef _WIN32
+		// Windows rename refuses to replace an existing file; MoveFileEx can.
+		return MoveFileExA(oldPath.c_str(), newPath.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+		#else
+		return rename(oldPath.c_str(), newPath.c_str()) == 0;
+		#endif
+		*** END CPP_ONLY ***/
+	}
+
 }
 
 }

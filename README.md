@@ -8,7 +8,7 @@ See [What's New in MiniScript 2](docs/NewInMS2.md) (also available in [PDF form]
 
 ## Download a Pre-Built Binary
 
-[Command-line MiniScript](https://github.com/JoeStrout/miniscript2/blob/main/docs/CommandLine.md) is available as a binary for Windows, Linux, and Mac, as well as a C# version that can be used on any .NET system.  Go to the [Releases](https://github.com/JoeStrout/miniscript2/releases) page to find the latest .zip or .gz achieve for your platform.
+[Command-line MiniScript](docs/CommandLine.md) is available as a binary for Windows, Linux, and Mac, as well as a C# version that can be used on any .NET system.  Go to the [Releases](https://github.com/JoeStrout/miniscript2/releases) page to find the latest .zip or .gz achieve for your platform.
 
 ## Building
 
@@ -19,6 +19,11 @@ tools/build.sh cpp        # Build C++ only
 tools/build.sh all        # Build everything (C#, transpile, C++)
 tools/build.sh test       # Run smoke tests
 ```
+
+## Installing & Running
+
+Building this project directly results in command-line MiniScript, documented [here](docs/CommandLine.md).
+Put the executable somewhere in your `PATH`, with the `lib` folder next to it, and you should be all set.
 
 ## Related Projects
 

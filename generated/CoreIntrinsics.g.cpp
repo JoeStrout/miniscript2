@@ -93,6 +93,7 @@ String CoreIntrinsics::PlatformName() {
 	return String("Unknown");
 	#endif
 }
+const String CoreIntrinsics::MiniScriptVersion = "2.0.0";
 String CoreIntrinsics::hostName = "";
 String CoreIntrinsics::hostInfo = "";
 String CoreIntrinsics::hostVersion = "";
@@ -1590,7 +1591,7 @@ void CoreIntrinsics::Init() {
 	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
 		if (_versionMap.IsNull()) {
 			_versionMap = Value::make_map(6);
-			_versionMap.MapSet("miniscript", "2.0.0");
+			_versionMap.MapSet("miniscript", MiniScriptVersion);
 			_versionMap.MapSet("buildDate", BuildDate());
 			_versionMap.MapSet("platform", PlatformName());
 			_versionMap.MapSet("host", hostVersion);

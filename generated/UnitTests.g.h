@@ -87,6 +87,15 @@ class UnitTests {
 	// precedence over an earlier compile error, and a released job stops.
 	public: static Boolean TestCompileJob();
 
+	// ── Bytecode files ────────────────────────────────────────────────────────
+
+	// A copy of a byte list (List copies share their items in C++).
+	private: static List<Byte> CopyBytes(List<Byte> bytes);
+
+	// Saving compiled code (BytecodeFile.Build/Save) and loading it back, and
+	// the checks that refuse a file that can't be used.
+	public: static Boolean TestBytecodeFile();
+
 	// ── Per-VM intrinsic sets ─────────────────────────────────────────────────
 
 	// A VM has exactly the intrinsics of its IntrinsicSet: no others can be

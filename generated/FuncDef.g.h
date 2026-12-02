@@ -58,6 +58,14 @@ class FuncDefStorage : public std::enable_shared_from_this<FuncDefStorage> {
 	// Call this instead of Code.Add so the RLE line table is maintained.
 	public: void AddInstruction(UInt32 instruction, Int32 lineNumber);
 
+	// Direct access to the RLE line table, for saving and loading compiled code
+	// (see BytecodeFile).  Entry i says that line LineTableLine(i) starts at
+	// instruction LineTablePC(i).  Build code with AddInstruction instead.
+	public: Int32 LineTableCount();
+	public: Int32 LineTablePC(Int32 i);
+	public: Int32 LineTableLine(Int32 i);
+	public: void AddLineTableEntry(Int32 pc, Int32 lineNumber);
+
 	// Return the source line number for the instruction at the given PC index.
 	// Returns 0 if no line information is available.
 	public: Int32 GetLineNumber(Int32 pc);
@@ -157,6 +165,14 @@ struct FuncDef {
 	// Call this instead of Code.Add so the RLE line table is maintained.
 	public: inline void AddInstruction(UInt32 instruction, Int32 lineNumber) const;
 
+	// Direct access to the RLE line table, for saving and loading compiled code
+	// (see BytecodeFile).  Entry i says that line LineTableLine(i) starts at
+	// instruction LineTablePC(i).  Build code with AddInstruction instead.
+	public: inline Int32 LineTableCount() const;
+	public: inline Int32 LineTablePC(Int32 i) const;
+	public: inline Int32 LineTableLine(Int32 i) const;
+	public: inline void AddLineTableEntry(Int32 pc, Int32 lineNumber) const;
+
 	// Return the source line number for the instruction at the given PC index.
 	// Returns 0 if no line information is available.
 	public: inline Int32 GetLineNumber(Int32 pc) const;
@@ -228,6 +244,10 @@ inline void FuncDef::set__lineRLEPC(List<Int32> _v) const { get()->_lineRLEPC = 
 inline List<Int32>& FuncDef::_lineRLELine() const { return get()->_lineRLELine; }
 inline void FuncDef::set__lineRLELine(List<Int32> _v) const { get()->_lineRLELine = _v; }
 inline void FuncDef::AddInstruction(UInt32 instruction,Int32 lineNumber) const { return get()->AddInstruction(instruction, lineNumber); }
+inline Int32 FuncDef::LineTableCount() const { return get()->LineTableCount(); }
+inline Int32 FuncDef::LineTablePC(Int32 i) const { return get()->LineTablePC(i); }
+inline Int32 FuncDef::LineTableLine(Int32 i) const { return get()->LineTableLine(i); }
+inline void FuncDef::AddLineTableEntry(Int32 pc,Int32 lineNumber) const { return get()->AddLineTableEntry(pc, lineNumber); }
 inline Int32 FuncDef::GetLineNumber(Int32 pc) const { return get()->GetLineNumber(pc); }
 inline NativeCallbackDelegate& FuncDef::NativeCallback() const { return get()->NativeCallback; }
 inline void FuncDef::set_NativeCallback(NativeCallbackDelegate _v) const { get()->NativeCallback = _v; }

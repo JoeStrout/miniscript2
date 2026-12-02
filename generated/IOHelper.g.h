@@ -62,7 +62,22 @@ class IOHelper {
 	public: static String Input(String prompt, TextStyle promptStyle=TextStyle::Normal, TextStyle inputStyle=TextStyle::Normal);
 	
 	public: static List<String> ReadFile(String filePath);
-	
+
+	// Return whether a file exists (and can be opened for reading).
+	public: static Boolean FileExists(String filePath);
+
+	// Read a whole file as bytes.  Returns null if it can't be read.
+	public: static List<Byte> ReadBytes(String filePath);
+
+	// Write bytes to a file, replacing it in a single step: the data goes to a
+	// temporary file beside it, which is then renamed into place, so nobody
+	// reading the file ever sees it half written.  Returns true on success.
+	public: static Boolean WriteBytesAtomic(String filePath, List<Byte> bytes);
+
+	// Rename (move) a file, replacing any file already at newPath.
+	// Returns true on success.
+	public: static Boolean RenameFile(String oldPath, String newPath);
+
 }; // end of struct IOHelper
 
 // INLINE METHODS

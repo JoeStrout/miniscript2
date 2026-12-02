@@ -75,6 +75,23 @@ public class FuncDef {
 		}
 	}
 
+	// Direct access to the RLE line table, for saving and loading compiled code
+	// (see BytecodeFile).  Entry i says that line LineTableLine(i) starts at
+	// instruction LineTablePC(i).  Build code with AddInstruction instead.
+	public Int32 LineTableCount() {
+		return _lineRLEPC.Count;
+	}
+	public Int32 LineTablePC(Int32 i) {
+		return _lineRLEPC[i];
+	}
+	public Int32 LineTableLine(Int32 i) {
+		return _lineRLELine[i];
+	}
+	public void AddLineTableEntry(Int32 pc, Int32 lineNumber) {
+		_lineRLEPC.Add(pc);
+		_lineRLELine.Add(lineNumber);
+	}
+
 	// Return the source line number for the instruction at the given PC index.
 	// Returns 0 if no line information is available.
 	public Int32 GetLineNumber(Int32 pc) {

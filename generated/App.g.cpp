@@ -19,6 +19,9 @@
 #include "Intrinsic.g.h" // ToDo: remove this once we've refactored set_FunctionIndexOffset away
 #include "CoreIntrinsics.g.h"
 #include "ShellIntrinsics.g.h"
+#include "CompiledScripts.g.h"
+#include "CompiledProgram.g.h"
+#include "BytecodeFile.g.h"
 #include "keyboard.h"
 #include <thread>
 #include <chrono>
@@ -63,6 +66,7 @@ bool App::visMode = Boolean(false);
 bool App::quietMode = Boolean(false);
 bool App::testMode = Boolean(false);
 bool App::interactiveMode = Boolean(false);
+bool App::compileMode = Boolean(false);
 double App::sliceSeconds = 1.0 / 60.0;
 void App::MainProgram(List<String> args) {
 	value_init_constants();
@@ -107,6 +111,7 @@ void App::MainProgram(List<String> args) {
 			else if (arg == "--vis") visMode = Boolean(true);
 			else if (arg == "--quiet") quietMode = Boolean(true);
 			else if (arg == "--interactive") interactiveMode = Boolean(true);
+			else if (arg == "--compile") compileMode = Boolean(true);
 			else { UsageError(progName, StringUtils::Format("unknown option: {0}", arg)); return; }
 			argIdx++;
 		} else {
@@ -146,6 +151,20 @@ void App::MainProgram(List<String> args) {
 			// option.  (Same as python -c.)
 			if (!IsNull(inlineCode)) break;
 		}
+	}
+
+	// With --compile, whatever remains is the scripts to compile.
+	if (compileMode) {
+		if (!IsNull(inlineCode) || argIdx >= args.Count()) {
+			UsageError(progName, "--compile requires one or more script files");
+			return;
+		}
+		Boolean allOK = Boolean(true);
+		for (Int32 i = argIdx; i < args.Count(); i++) {
+			if (!CompiledScripts::CompileFile(args[i])) allOK = Boolean(false);
+		}
+		if (!allOK) DoExit(1);
+		return;
 	}
 
 	// Whatever remains is the script path (unless we have inline code)
@@ -227,17 +246,41 @@ void App::MainProgram(List<String> args) {
 		interp = CreateInterpreter();
 		if (!filePath.EndsWith(".msa")) {
 			// Source file (.ms or any other extension, including none, as is
-			// usual for a shebang script): read, join, and compile via Interpreter
-			if (debugMode) IOHelper::Print(StringUtils::Format("Reading source file: {0}", filePath));
-			List<String> lines = IOHelper::ReadFile(filePath);
-			if (lines.Count() == 0) {
-				IOHelper::Print("No lines read from file.");
-			} else {
-				String source = String::Join("\n", lines);
-				if (debugMode) IOHelper::Print(StringUtils::Format("Parsing {0} lines...", lines.Count()));
-				interp.set_SourceFile(GetPathFilename(filePath));
+			// usual for a shebang script), or its compiled form (.msc).  We
+			// use the compiled form if it is there and can be used (see
+			// CompiledScripts); otherwise read, join, and compile the source.
+			String sourcePath = filePath;
+			String bytecodePath = CompiledScripts::BytecodePath(filePath);
+			if (filePath.EndsWith(".msc")) {
+				bytecodePath = filePath;
+				sourcePath = CompiledScripts::SourcePath(filePath);
+			}
+			Boolean hasSource = IOHelper::FileExists(sourcePath);
+			Boolean hadBytecode = IOHelper::FileExists(bytecodePath);
+			String source = "";
+			Int32 lineCount = 0;
+			if (hasSource) {
+				if (debugMode) IOHelper::Print(StringUtils::Format("Reading source file: {0}", sourcePath));
+				List<String> lines = IOHelper::ReadFile(sourcePath);
+				lineCount = lines.Count();
+				source = String::Join("\n", lines);
+			}
+			interp.set_SourceFile(GetPathFilename(sourcePath));
+			List<FuncDef> loaded = CompiledScripts::TryLoad(bytecodePath, Boolean(false), interp.SourceFile(), hasSource, source);
+			if (!IsNull(loaded)) {
+				if (debugMode) IOHelper::Print(StringUtils::Format("Loaded compiled file: {0}", bytecodePath));
+				interp.Reset( CompiledProgram::New(loaded));
+				RunInterpreter(interp);
+			} else if (hasSource && lineCount > 0) {
+				if (debugMode) IOHelper::Print(StringUtils::Format("Parsing {0} lines...", lineCount));
 				interp.Reset(source);
 				RunInterpreter(interp);
+			} else if (hasSource) {
+				IOHelper::Print("No lines read from file.");
+			} else if (hadBytecode) {
+				IOHelper::PrintErr(StringUtils::Format("Error: could not run {0}", bytecodePath));
+			} else {
+				IOHelper::Print(StringUtils::Format("Error: could not open file {0}", filePath));
 			}
 		} else {
 			// Assembly file (.msa)
@@ -290,6 +333,8 @@ void App::PrintUsage(String progName) {
 	IOHelper::Print("  -i, --interactive");
 	IOHelper::Print("                 enter the REPL after running the script or -c code");
 	IOHelper::Print("  -q, --quiet    suppress the startup banner in the REPL");
+	IOHelper::Print("      --compile FILE...");
+	IOHelper::Print("                 compile each script FILE.ms to FILE.msc, and exit");
 	IOHelper::Print("      --vis      run with VM visualization");
 	IOHelper::Print("      --test     run the unit and integration test suites");
 	IOHelper::Print("  -h, --help     show this help and exit");
@@ -451,6 +496,36 @@ bool App::RunSingleTest(List<String> inputLines,List<String> expectedLines,Int32
 
 	if (actual != expected) {
 		IOHelper::Print(StringUtils::Format("FAIL (line {0}): {1}", lineNum, source));
+		IOHelper::Print(StringUtils::Format("Expected:\n{0}", expected));
+		IOHelper::Print(StringUtils::Format("Actual:  \n{0}", actual));
+		return Boolean(false);
+	}
+
+	// Run it again, after a round trip through the bytecode file format
+	// (see BytecodeFile): code loaded from a .msc must behave exactly as if
+	// compiled from source.  It's compiled under another file name, which
+	// loading changes back to the name the test ran under (none).
+	Value buildErr;
+	List<Byte> bytes = BytecodeFile::Build(source, "elsewhere.ms", &buildErr);
+	if (IsNull(bytes)) return Boolean(true);		// a compile error, already checked above
+	String problem;
+	CompiledProgram loaded = BytecodeFile::Load(bytes, Boolean(false), "", Boolean(true), source, &problem);
+	if (IsNull(loaded)) {
+		IOHelper::Print(StringUtils::Format("FAIL (line {0}, bytecode load): {1}", lineNum, problem));
+		return Boolean(false);
+	}
+	printOutput =  List<String>::New();
+	gPrintOutput = printOutput;
+	Interpreter interp2 =  Interpreter::New();
+	interp2.set_standardOutput([](String s, Boolean) { gPrintOutput.Add(s); });
+	interp2.set_errorOutput([](String s, Boolean) { gPrintOutput.Add(s); });
+	interp2.Reset(loaded);
+	interp2.RunUntilDone(60, Boolean(false));
+	interp2.Reset();
+	loaded.Release();
+	actual = String::Join("\n", printOutput).Trim();
+	if (actual != expected) {
+		IOHelper::Print(StringUtils::Format("FAIL (line {0}, from bytecode): {1}", lineNum, source));
 		IOHelper::Print(StringUtils::Format("Expected:\n{0}", expected));
 		IOHelper::Print(StringUtils::Format("Actual:  \n{0}", actual));
 		return Boolean(false);

@@ -21,6 +21,7 @@
 #include "DateTimeUtils.g.h"
 #include "keyboard.h"
 #include "IOHelper.g.h"
+#include "CompiledScripts.g.h"
 #include "unicodeUtil.h"
 #include <cstdlib>
 #include <cstring>
@@ -1980,18 +1981,22 @@ void ShellIntrinsics::Init() {
 			searchPath = pathVal.AsCString();
 		}
 		List<String> libDirs = SplitImportPath(searchPath);
-		// Find and read the module source file.
+		// Find the module: its source file, its compiled form (.msc), or
+		// both, in the first directory on the path that has either.
 		String source = "";
 		String sourceName = "";	// where it was found, *before* variable expansion
+		String bytecodePath = "";
+		Boolean hasSource = Boolean(false);
 		Boolean found = Boolean(false);
 		for (Int32 i = 0; i < libDirs.Count(); i++) {
 			String dir = libDirs[i];
 			if (dir.Length() == 0) dir = ".";
 			else if (!dir.EndsWith("/") && !dir.EndsWith("\\")) dir += "/";
 			String path = ExpandVariables(dir) + libname + ".ms";
-			String src = TryReadSource(path);
-			if (src.LengthB() == 0) continue;
-			source = src;
+			hasSource = IOHelper::FileExists(path);
+			bytecodePath = CompiledScripts::BytecodePath(path);
+			if (!hasSource && !IOHelper::FileExists(bytecodePath)) continue;
+			if (hasSource) source = TryReadSource(path);
 			sourceName = dir + libname + ".ms";
 			found = Boolean(true);
 			break;
@@ -1999,9 +2004,18 @@ void ShellIntrinsics::Init() {
 		if (!found) {
 			return IntrinsicResult(ErrorTypes::FileError(StringUtils::Format("import: library not found: {0}", libname)));
 		}
-		// Parse and compile the module to its @main FuncDef.
-		Value compileErr;
-		FuncDef moduleMain = Interpreter::CompileToFunc(source, sourceName, &compileErr);
+		// Use the compiled form if it can be used (see CompiledScripts);
+		// otherwise parse and compile the module to its @main FuncDef.
+		FuncDef moduleMain = nullptr;
+		Value compileErr = Value::Null;
+		List<FuncDef> loaded = CompiledScripts::TryLoad(bytecodePath, Boolean(true), sourceName, hasSource, source);
+		if (!IsNull(loaded)) {
+			moduleMain = loaded[0];
+		} else if (hasSource) {
+			moduleMain = Interpreter::CompileToFunc(source, sourceName, &compileErr);
+		} else {
+			return IntrinsicResult(ErrorTypes::FileError(StringUtils::Format("import: could not load {0}", bytecodePath)));
+		}
 		if (IsNull(moduleMain)) {
 			// Return the error as our result: as a bare statement (the usual
 			// form) the discarded value halts the program via ERRCHK, while

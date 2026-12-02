@@ -26,6 +26,7 @@ using System.Collections.Generic;
 // CPP: #include "DateTimeUtils.g.h"
 // CPP: #include "keyboard.h"
 // CPP: #include "IOHelper.g.h"
+// CPP: #include "CompiledScripts.g.h"
 // CPP: #include "unicodeUtil.h"
 // CPP: #include <cstdlib>
 // CPP: #include <cstring>
@@ -2776,18 +2777,22 @@ public static class ShellIntrinsics {
 				searchPath = pathVal.AsCString();
 			}
 			List<String> libDirs = SplitImportPath(searchPath);
-			// Find and read the module source file.
+			// Find the module: its source file, its compiled form (.msc), or
+			// both, in the first directory on the path that has either.
 			String source = "";
 			String sourceName = "";	// where it was found, *before* variable expansion
+			String bytecodePath = "";
+			Boolean hasSource = false;
 			Boolean found = false;
 			for (Int32 i = 0; i < libDirs.Count; i++) {
 				String dir = libDirs[i];
 				if (dir.Length == 0) dir = ".";
 				else if (!dir.EndsWith("/") && !dir.EndsWith("\\")) dir += "/";
 				String path = ExpandVariables(dir) + libname + ".ms";
-				String src = TryReadSource(path);
-				if (src == null) continue; // CPP: if (src.LengthB() == 0) continue;
-				source = src;
+				hasSource = IOHelper.FileExists(path);
+				bytecodePath = CompiledScripts.BytecodePath(path);
+				if (!hasSource && !IOHelper.FileExists(bytecodePath)) continue;
+				if (hasSource) source = TryReadSource(path);
 				sourceName = dir + libname + ".ms";
 				found = true;
 				break;
@@ -2795,9 +2800,18 @@ public static class ShellIntrinsics {
 			if (!found) {
 				return new IntrinsicResult(ErrorTypes.FileError(StringUtils.Format("import: library not found: {0}", libname)));
 			}
-			// Parse and compile the module to its @main FuncDef.
-			Value compileErr;
-			FuncDef moduleMain = Interpreter.CompileToFunc(source, sourceName, out compileErr);
+			// Use the compiled form if it can be used (see CompiledScripts);
+			// otherwise parse and compile the module to its @main FuncDef.
+			FuncDef moduleMain = null;
+			Value compileErr = Value.Null;
+			List<FuncDef> loaded = CompiledScripts.TryLoad(bytecodePath, true, sourceName, hasSource, source);
+			if (loaded != null) {
+				moduleMain = loaded[0];
+			} else if (hasSource) {
+				moduleMain = Interpreter.CompileToFunc(source, sourceName, out compileErr);
+			} else {
+				return new IntrinsicResult(ErrorTypes.FileError(StringUtils.Format("import: could not load {0}", bytecodePath)));
+			}
 			if (moduleMain == null) {
 				// Return the error as our result: as a bare statement (the usual
 				// form) the discarded value halts the program via ERRCHK, while

@@ -171,5 +171,53 @@ List<String> IOHelper::ReadFile(String filePath) {
 	file.close();
 	return lines;
 }
+Boolean IOHelper::FileExists(String filePath) {
+	FILE* f = fopen(filePath.c_str(), "rb");
+	if (!f) return false;
+	fclose(f);
+	return true;
+}
+List<Byte> IOHelper::ReadBytes(String filePath) {
+	FILE* f = fopen(filePath.c_str(), "rb");
+	if (!f) return List<Byte>();
+	List<Byte> result = List<Byte>::New();
+	unsigned char buf[4096];
+	size_t n;
+	while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+		for (size_t i = 0; i < n; i++) result.Add(buf[i]);
+	}
+	bool failed = ferror(f) != 0;
+	fclose(f);
+	if (failed) return List<Byte>();
+	return result;
+}
+Boolean IOHelper::WriteBytesAtomic(String filePath,List<Byte> bytes) {
+	String tempPath = filePath + ".tmp";
+	FILE* f = fopen(tempPath.c_str(), "wb");
+	if (!f) return false;
+	bool ok = true;
+	unsigned char buf[4096];
+	Int32 count = bytes.Count();
+	Int32 pos = 0;
+	while (ok && pos < count) {
+		Int32 n = count - pos;
+		if (n > (Int32)sizeof(buf)) n = (Int32)sizeof(buf);
+		for (Int32 i = 0; i < n; i++) buf[i] = bytes[pos + i];
+		if (fwrite(buf, 1, (size_t)n, f) != (size_t)n) ok = false;
+		pos += n;
+	}
+	if (fclose(f) != 0) ok = false;
+	if (ok) ok = RenameFile(tempPath, filePath);
+	if (!ok) remove(tempPath.c_str());
+	return ok;
+}
+Boolean IOHelper::RenameFile(String oldPath,String newPath) {
+	#ifdef _WIN32
+	// Windows rename refuses to replace an existing file; MoveFileEx can.
+	return MoveFileExA(oldPath.c_str(), newPath.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+	#else
+	return rename(oldPath.c_str(), newPath.c_str()) == 0;
+	#endif
+}
 
 } // end of namespace MiniScript

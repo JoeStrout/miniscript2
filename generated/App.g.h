@@ -15,6 +15,7 @@ struct App {
 	public: static bool quietMode;
 	public: static bool testMode;
 	public: static bool interactiveMode;
+	public: static bool compileMode;
 	public: static double sliceSeconds;
 
 	// Length of one run slice (and so one GC tick), in seconds.  This matches

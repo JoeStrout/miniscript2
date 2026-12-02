@@ -121,6 +121,10 @@ public static class CoreIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
+	// The version of MiniScript itself (as opposed to the host app).  This is
+	// also part of the stamp on compiled bytecode files (see BytecodeFile).
+	public const String MiniScriptVersion = "2.0.0";
+
 	// Host app identity — set these before the first call to `version`.
 	public static String hostName = "";
 	public static String hostInfo = "";
@@ -1698,7 +1702,7 @@ public static class CoreIntrinsics {
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
 			if (_versionMap.IsNull()) {
 				_versionMap = Value.make_map(6);
-				_versionMap.MapSet("miniscript", "2.0.0");
+				_versionMap.MapSet("miniscript", MiniScriptVersion);
 				_versionMap.MapSet("buildDate", BuildDate());
 				_versionMap.MapSet("platform", PlatformName());
 				_versionMap.MapSet("host", hostVersion);

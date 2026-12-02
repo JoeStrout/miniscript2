@@ -150,6 +150,7 @@ The following options are of use to MiniScript users:
 | `-c CODE` | Run `CODE` directly instead of a script file.  Everything after `CODE` is passed to it as arguments. |
 | `-i`, `--interactive` | Enter the REPL after running the script or `-c` code. |
 | `-q`, `--quiet` | Suppress the startup banner in the REPL. |
+| `--compile FILE...` | Compile each script `FILE.ms` to `FILE.msc`, and exit.  See [Compiled scripts](#compiled-scripts-msc-files). |
 | `-h`, `-?`, `--help` | Show a summary of options, and exit. |
 | `-v`, `--version` | Show version information, and exit. |
 | `--` | End of options.  Use this before a script whose name begins with a dash. |
@@ -167,6 +168,49 @@ that is passed to the script, even if it looks like an option.  Single-letter
 options may be combined; for example, `-qi` is the same as `-q -i`.
 
 With no script and no `-c`, MiniScript starts the REPL.
+
+---
+
+## Compiled scripts (`.msc` files)
+
+MiniScript compiles a script each time it runs it.  That's quick (a few
+milliseconds per thousand lines), but you can skip it by compiling ahead of
+time:
+
+```
+miniscript --compile main.ms mylib.ms
+```
+
+This writes `main.msc` and `mylib.msc` beside the source files.  Each `.msc`
+holds its script compiled both ways it can be used: as a program to run, and
+as a module to `import`.  A script with errors is reported, and gets no
+`.msc`; the exit status is 1 if any script failed.
+
+When you run or import a script `foo`, MiniScript uses `foo.msc` if it's
+there and can be used, and otherwise compiles `foo.ms` as usual.  It works
+without the source, too: `miniscript main.ms` (or `miniscript main.msc`) runs
+`main.msc` even if `main.ms` is gone, and `import "mylib"` finds `mylib.msc`
+on the search path.  So you can ship compiled scripts without their source,
+for example when packaging a game.  Code run from a `.msc` behaves exactly as
+the source would, down to the file names and line numbers in error messages
+and stack traces.
+
+A `.msc` can be used only if:
+
+- it was compiled by this exact version of MiniScript, and
+- when the source file is there, it was compiled from that source as it is now.
+
+MiniScript never runs a `.msc` that fails these checks.  Instead, it renames
+the file to `.msc-obsolete` (so `foo.msc` becomes `foo.msc-obsolete`) and
+prints a warning, then compiles the source if there is one.  The same goes
+for a `.msc` that is damaged, or isn't a compiled MiniScript file at all.
+This keeps out-of-date compiled code from being packaged up and shipped by
+mistake.
+
+MiniScript writes `.msc` files only when you ask it to with `--compile`.
+While you're working on a script, you don't need them.  If you ship compiled
+scripts, make `--compile` a step in your packaging process, so the `.msc`
+files always match the source.
 
 ---
 
@@ -366,8 +410,9 @@ import "listUtil"
 print [3, 1, 4, 1, 5].max
 ```
 
-`import "foo"` looks for a file named `foo.ms`, runs it, and stores the
-variables it defined in a global variable named `foo`.  (You can also write
+`import "foo"` looks for a file named `foo.ms` (or its compiled form,
+`foo.msc`; see [Compiled scripts](#compiled-scripts-msc-files)), runs it, and
+stores the variables it defined in a global variable named `foo`.  (You can also write
 `foo = import("foo")`, to choose a different variable name or check for an
 error.)  Many modules, like `listUtil`, also add methods to the built-in
 types, so you can use them without going through the module variable at all.

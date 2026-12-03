@@ -308,6 +308,11 @@ class ShellIntrinsics {
 	// Current time as seconds since the Unix epoch.
 	private: static Double NowSeconds();
 
+	// Register the date/time intrinsics (_dateVal and _dateStr, used by
+	// lib/dateTime.ms).  Called by Init; public so that a host that does not
+	// want the rest of the shell intrinsics can register just these.
+	public: static void InitDateIntrinsics();
+
 	// Register all shell intrinsics.  Must be called before any Interpreter is Reset.
 	public: static void Init();
 }; // end of struct ShellIntrinsics

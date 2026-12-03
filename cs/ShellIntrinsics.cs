@@ -2597,6 +2597,7 @@ public static class ShellIntrinsics {
 			baseDate.tm_year = 2000 - 1900;	// (because tm_year is years since 1900!)
 			baseDate.tm_mon = 0;
 			baseDate.tm_mday = 1;
+			baseDate.tm_isdst = -1;	// (let mktime decide whether DST is in effect)
 			_dateTimeEpoch = (double)mktime(&baseDate);
 			*** END CPP_ONLY ***/
 		}
@@ -2613,6 +2614,65 @@ public static class ShellIntrinsics {
 		time(&t);
 		return (double)t;
 		*** END CPP_ONLY ***/
+	}
+
+	// Register the date/time intrinsics (_dateVal and _dateStr, used by
+	// lib/dateTime.ms).  Called by Init; public so that a host that does not
+	// want the rest of the shell intrinsics can register just these.
+	public static void InitDateIntrinsics() {
+		Intrinsic f;
+
+		// _dateVal(dateStr) — convert to a numeric MiniScript date value (seconds
+		// since 2000-01-01 00:00:00 local time).  `dateStr` may be null (meaning
+		// now), a number (returned unchanged, already a date value), or a string
+		// (parsed via DateTimeUtils.ParseDate).
+		f = Intrinsic.Create("_dateVal");
+		f.SetNote("Convert a date string (or null for now) to a date value: seconds since 2000-01-01 local time.");
+		f.AddParam("dateStr");
+		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			Value date = ctx.GetArg(0);
+			Double t;
+			if (date.IsNull()) {
+				t = NowSeconds();
+			} else if (date.IsNumber()) {
+				return new IntrinsicResult(date);
+			} else {
+				if (!DateTimeUtils.TryParseDate(date.ToString(null), out t)) {
+					return new IntrinsicResult(ErrorTypes.FormatError(StringUtils.Format("'{0}' is not a valid date", date.ToString(null))));
+				}
+			}
+			return new IntrinsicResult(new Value(t - DateTimeEpoch()));
+		};
+
+		// _dateStr(date, format) — format a date as a string.  `date` may be null
+		// (meaning now), a number (a date value: seconds since 2000-01-01 local),
+		// or a string (parsed as a date).  `format` is a .NET-style format string.
+		f = Intrinsic.Create("_dateStr");
+		f.SetNote("Format a date value (or date string, or null for now) as a string, using the given format.");
+		f.AddParam("date");
+		f.AddParam("format", Value.make_string("yyyy-MM-dd HH:mm:ss"));
+		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			Value date = ctx.GetArg(0);
+			Value format = ctx.GetArg(1);
+			String formatStr;
+			if (format.IsNull()) formatStr = "yyyy-MM-dd HH:mm:ss";
+			else formatStr = format.ToString(null);
+			Double d;
+			if (date.IsNull()) {
+				d = NowSeconds();
+			} else if (date.IsNumber()) {
+				d = date.DoubleValue() + DateTimeEpoch();
+			} else {
+				if (!DateTimeUtils.TryParseDate(date.ToString(null), out d)) {
+					return new IntrinsicResult(ErrorTypes.FormatError(StringUtils.Format("'{0}' is not a valid date", date.ToString(null))));
+				}
+			}
+			String formatted;
+			if (!DateTimeUtils.TryFormatDate(d, formatStr, out formatted)) {
+				return new IntrinsicResult(ErrorTypes.FormatError(StringUtils.Format("'{0}' is not a valid date format", formatStr)));
+			}
+			return new IntrinsicResult(Value.make_string(formatted));
+		};
 	}
 
 	// Register all shell intrinsics.  Must be called before any Interpreter is Reset.
@@ -2692,57 +2752,7 @@ public static class ShellIntrinsics {
 			return FinishExec(handle, now);
 		};
 
-		// _dateVal(dateStr) — convert to a numeric MiniScript date value (seconds
-		// since 2000-01-01 00:00:00 local time).  `dateStr` may be null (meaning
-		// now), a number (returned unchanged, already a date value), or a string
-		// (parsed via DateTimeUtils.ParseDate).
-		f = Intrinsic.Create("_dateVal");
-		f.SetNote("Convert a date string (or null for now) to a date value: seconds since 2000-01-01 local time.");
-		f.AddParam("dateStr");
-		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			Value date = ctx.GetArg(0);
-			Double t;
-			if (date.IsNull()) {
-				t = NowSeconds();
-			} else if (date.IsNumber()) {
-				return new IntrinsicResult(date);
-			} else {
-				if (!DateTimeUtils.TryParseDate(date.ToString(null), out t)) {
-					return new IntrinsicResult(ErrorTypes.FormatError(StringUtils.Format("'{0}' is not a valid date", date.ToString(null))));
-				}
-			}
-			return new IntrinsicResult(new Value(t - DateTimeEpoch()));
-		};
-
-		// _dateStr(date, format) — format a date as a string.  `date` may be null
-		// (meaning now), a number (a date value: seconds since 2000-01-01 local),
-		// or a string (parsed as a date).  `format` is a .NET-style format string.
-		f = Intrinsic.Create("_dateStr");
-		f.SetNote("Format a date value (or date string, or null for now) as a string, using the given format.");
-		f.AddParam("date");
-		f.AddParam("format", Value.make_string("yyyy-MM-dd HH:mm:ss"));
-		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			Value date = ctx.GetArg(0);
-			Value format = ctx.GetArg(1);
-			String formatStr;
-			if (format.IsNull()) formatStr = "yyyy-MM-dd HH:mm:ss";
-			else formatStr = format.ToString(null);
-			Double d;
-			if (date.IsNull()) {
-				d = NowSeconds();
-			} else if (date.IsNumber()) {
-				d = date.DoubleValue() + DateTimeEpoch();
-			} else {
-				if (!DateTimeUtils.TryParseDate(date.ToString(null), out d)) {
-					return new IntrinsicResult(ErrorTypes.FormatError(StringUtils.Format("'{0}' is not a valid date", date.ToString(null))));
-				}
-			}
-			String formatted;
-			if (!DateTimeUtils.TryFormatDate(d, formatStr, out formatted)) {
-				return new IntrinsicResult(ErrorTypes.FormatError(StringUtils.Format("'{0}' is not a valid date format", formatStr)));
-			}
-			return new IntrinsicResult(Value.make_string(formatted));
-		};
+		InitDateIntrinsics();
 
 		// import(libname) — load and run a MiniScript module, then store its locals
 		// under the library name in the caller's scope.  Uses the partialResult

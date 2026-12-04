@@ -145,6 +145,13 @@ class ShellIntrinsics {
 	// Return the byte length of the buffer in `handleVal`, or -1 if invalid.
 	private: static Int32 GetRawBufLen(Value handleVal);
 
+	// Copy `count` bytes from offset `srcOff` of the buffer in `srcHandle` to
+	// offset `destOff` of the buffer in `destHandle`.  The caller has already
+	// checked that both ranges lie within their buffers.  The two may be the
+	// same buffer, with the ranges overlapping in any way: the result is as if
+	// the source bytes were first copied somewhere else.
+	private: static void RawCopy(Value srcHandle, Int32 srcOff, Value destHandle, Int32 destOff, Int32 count);
+
 	// Allocate new buffer of `newSize` bytes, copy old data, update self._handle.
 	private: static void ResizeRawBuf(Value self, Int32 newSize);
 

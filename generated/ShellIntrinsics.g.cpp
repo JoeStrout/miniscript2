@@ -452,8 +452,18 @@ Value ShellIntrinsics::AllocRawBuf(Int32 size) {
 }
 Int32 ShellIntrinsics::GetRawBufLen(Value handleVal) {
 	if (!handleVal.IsHandle()) return -1;
+	// Check the finalizer, so that some other kind of handle (such as a
+	// FileHandle's) is never mistaken for a RawData buffer.
+	if (GCManager::GetHandle(handleVal).Callback != RawBufFinalizer) return -1;
 	CppRawBuf* buf = (CppRawBuf*)GCManager::GetHandle(handleVal).UserData;
 	return buf ? buf->length : -1;
+}
+void ShellIntrinsics::RawCopy(Value srcHandle,Int32 srcOff,Value destHandle,Int32 destOff,Int32 count) {
+	if (count <= 0) return;
+	CppRawBuf* sb = (CppRawBuf*)GCManager::GetHandle(srcHandle).UserData;
+	CppRawBuf* db = (CppRawBuf*)GCManager::GetHandle(destHandle).UserData;
+	if (!sb || !sb->bytes || !db || !db->bytes) return;
+	memmove(db->bytes + destOff, sb->bytes + srcOff, count);	// handles overlap
 }
 void ShellIntrinsics::ResizeRawBuf(Value self,Int32 newSize) {
 	Value oldHandle = Value::Null;
@@ -1390,6 +1400,43 @@ void ShellIntrinsics::InitFileIntrinsics() {
 		return IntrinsicResult(Value((Double)written));
 	});
 	_rdKeys.Add("setUtf8");
+
+	// copyFrom(src, srcOffset, destOffset, bytes) -- copy bytes from another
+	// RawData (or this one) into this one.  bytes = -1 means as many as
+	// there are; a larger count than there is room for is clamped.
+	f = Intrinsic::Create("");
+	f.SetNote("Copy bytes from another RawData (src) into this one, returning the number of bytes copied.  With bytes=-1, copy to the end of src, or as many as fit.");
+	f.set_AffectsState(Boolean(true));
+	f.AddParam("self", Value::Null);
+	f.AddParam("src", Value::Null);
+	f.AddParam("srcOffset", Value::zero);
+	f.AddParam("destOffset", Value::zero);
+	f.AddParam("bytes", Value(-1.0));
+	f.set_Code([](Context ctx, IntrinsicResult partialResult) -> IntrinsicResult {
+		Value self = ctx.GetArg(0);
+		Value hv = Value::Null;
+		self.TryGet(Value::make_string("_handle"), &hv);
+		Int32 destLen = GetRawBufLen(hv);
+		if (destLen < 0) return IntrinsicResult(ErrorTypes::FileError("RawData has no buffer"));
+		Value src = ctx.GetArg(1);
+		Value srcHv = Value::Null;
+		src.TryGet(Value::make_string("_handle"), &srcHv);
+		Int32 srcLen = GetRawBufLen(srcHv);
+		if (srcLen < 0) return IntrinsicResult(ErrorTypes::TypeError("RawData", src));
+		Int32 srcOff = (Int32)ctx.GetArg(2).DoubleValue();
+		if (srcOff < 0) srcOff += srcLen;
+		if (srcOff < 0 || srcOff > srcLen) return IntrinsicResult(ErrorTypes::FileError("srcOffset out of bounds"));
+		Int32 destOff = (Int32)ctx.GetArg(3).DoubleValue();
+		if (destOff < 0) destOff += destLen;
+		if (destOff < 0 || destOff > destLen) return IntrinsicResult(ErrorTypes::FileError("destOffset out of bounds"));
+		Int32 count = (Int32)ctx.GetArg(4).DoubleValue();
+		if (count < -1) return IntrinsicResult(ErrorTypes::FileError("invalid byte count"));
+		if (count < 0 || count > srcLen - srcOff) count = srcLen - srcOff;
+		if (count > destLen - destOff) count = destLen - destOff;
+		RawCopy(srcHv, srcOff, hv, destOff, count);
+		return IntrinsicResult(Value((Double)count));
+	});
+	_rdKeys.Add("copyFrom");
 
 	// ── FileHandle methods ─────────────────────────────────────────────────
 	_fhStart = Intrinsic::Count();

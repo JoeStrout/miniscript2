@@ -8503,6 +8503,159 @@ print locals.hasIndex("libname")
 ABAf
 0
 ================================
+==== RawData.copyFrom: whole buffer, and default bytes clamped to dest
+================================
+mk = function(n)
+	r = new RawData
+	r.resize n
+	for i in range(0, n-1)
+		r.setByte i, i + 1
+	end for
+	return r
+end function
+dump = function(r)
+	s = []
+	for i in range(0, r.len-1)
+		s.push r.byte(i)
+	end for
+	return s.join(",")
+end function
+a = mk(4)
+b = new RawData
+b.resize 6
+print b.copyFrom(a)
+print dump(b)
+c = new RawData
+c.resize 2
+print c.copyFrom(a)
+print dump(c)
+--------------------------------
+4
+1,2,3,4,0,0
+2
+1,2
+================================
+==== RawData.copyFrom: offsets and explicit counts (clamped when too large)
+================================
+mk = function(n)
+	r = new RawData
+	r.resize n
+	for i in range(0, n-1)
+		r.setByte i, i + 1
+	end for
+	return r
+end function
+dump = function(r)
+	s = []
+	for i in range(0, r.len-1)
+		s.push r.byte(i)
+	end for
+	return s.join(",")
+end function
+a = mk(6)
+b = new RawData
+b.resize 5
+print b.copyFrom(a, 2, 1, 2)
+print dump(b)
+print b.copyFrom(a, 4, 0, 100)
+print dump(b)
+print b.copyFrom(a, -2, -1)
+print dump(b)
+print b.copyFrom(a, 6, 0)
+print b.copyFrom(a, 0, 5)
+print b.copyFrom(a, 0, 0, 0)
+--------------------------------
+2
+0,3,4,0,0
+2
+5,6,4,0,0
+1
+5,6,4,0,5
+0
+0
+0
+================================
+==== RawData.copyFrom: overlapping copies within one buffer
+================================
+mk = function(n)
+	r = new RawData
+	r.resize n
+	for i in range(0, n-1)
+		r.setByte i, i + 1
+	end for
+	return r
+end function
+dump = function(r)
+	s = []
+	for i in range(0, r.len-1)
+		s.push r.byte(i)
+	end for
+	return s.join(",")
+end function
+a = mk(8)
+print a.copyFrom(a, 0, 2, 5)
+print dump(a)
+a = mk(8)
+print a.copyFrom(a, 2, 0, 5)
+print dump(a)
+a = mk(8)
+print a.copyFrom(a, 0, 3)
+print dump(a)
+a = mk(8)
+print a.copyFrom(a, 3, 0)
+print dump(a)
+a = mk(8)
+print a.copyFrom(a)
+print dump(a)
+--------------------------------
+5
+1,2,1,2,3,4,5,8
+5
+3,4,5,6,7,6,7,8
+5
+1,2,3,1,2,3,4,5
+5
+4,5,6,7,8,6,7,8
+8
+1,2,3,4,5,6,7,8
+================================
+==== RawData.copyFrom: invalid parameters return errors
+================================
+mk = function(n)
+	r = new RawData
+	r.resize n
+	for i in range(0, n-1)
+		r.setByte i, i + 1
+	end for
+	return r
+end function
+dump = function(r)
+	s = []
+	for i in range(0, r.len-1)
+		s.push r.byte(i)
+	end for
+	return s.join(",")
+end function
+a = mk(4)
+b = mk(4)
+print b.copyFrom(a, 5) isa error
+print b.copyFrom(a, -5) isa error
+print b.copyFrom(a, 0, 5) isa error
+print b.copyFrom(a, 0, 0, -2) isa error
+print b.copyFrom({}) isa error
+print b.copyFrom(null) isa error
+print b.copyFrom("abcd") isa error
+print dump(b)
+--------------------------------
+1
+1
+1
+1
+1
+1
+1
+1,2,3,4
+================================
 ==== END OF TESTS
 ================================================================================
 

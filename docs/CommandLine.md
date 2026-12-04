@@ -380,6 +380,7 @@ binary files.  Create one with `new RawData` and set its size with
 | `double(offset)`, `setDouble(offset, value)` | 64-bit floating-point number |
 | `utf8(offset, bytes=-1)` | Decode UTF-8 text starting at `offset`; with no `bytes`, read to the end. |
 | `setUtf8(offset, value)` | Store a string as UTF-8, returning the number of bytes written. |
+| `copyFrom(src, srcOffset=0, destOffset=0, bytes=-1)` | Copy bytes from another `RawData` (or this one) into this one, returning the number of bytes copied.  With `bytes=-1`, copy to the end of `src`, or as many as fit; a larger `bytes` is likewise clamped.  Negative offsets count from the end.  The source and destination ranges may overlap. |
 
 ### `key`
 

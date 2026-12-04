@@ -145,6 +145,11 @@ class ShellIntrinsics {
 	// Return the byte length of the buffer in `handleVal`, or -1 if invalid.
 	private: static Int32 GetRawBufLen(Value handleVal);
 
+	// Return true if `v` is a RawData object: a map with the RawData class in
+	// its __isa chain.  (Used to tell a bare `new RawData`, which has no buffer
+	// yet, from some other map that merely lacks a _handle.)
+	private: static Boolean IsRawData(Value v);
+
 	// Copy `count` bytes from offset `srcOff` of the buffer in `srcHandle` to
 	// offset `destOff` of the buffer in `destHandle`.  The caller has already
 	// checked that both ranges lie within their buffers.  The two may be the

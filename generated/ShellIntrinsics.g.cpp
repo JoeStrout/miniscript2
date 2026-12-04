@@ -458,6 +458,17 @@ Int32 ShellIntrinsics::GetRawBufLen(Value handleVal) {
 	CppRawBuf* buf = (CppRawBuf*)GCManager::GetHandle(handleVal).UserData;
 	return buf ? buf->length : -1;
 }
+Boolean ShellIntrinsics::IsRawData(Value v) {
+	Value rawDataClass = GetRawDataClassMap();
+	Value cur = v;
+	for (Int32 depth = 0; depth < 256; depth++) {
+		Value next = Value::Null;
+		if (!cur.TryGet(Value::magicIsA, &next)) return Boolean(false);
+		if (next.RefEquals(rawDataClass)) return Boolean(true);
+		cur = next;
+	}
+	return Boolean(false);
+}
 void ShellIntrinsics::RawCopy(Value srcHandle,Int32 srcOff,Value destHandle,Int32 destOff,Int32 count) {
 	if (count <= 0) return;
 	CppRawBuf* sb = (CppRawBuf*)GCManager::GetHandle(srcHandle).UserData;
@@ -1416,12 +1427,16 @@ void ShellIntrinsics::InitFileIntrinsics() {
 		Value self = ctx.GetArg(0);
 		Value hv = Value::Null;
 		self.TryGet(Value::make_string("_handle"), &hv);
+		// A RawData with no buffer yet (a bare `new RawData`) has no _handle;
+		// like `len`, treat it as holding 0 bytes, on either side of the copy.
 		Int32 destLen = GetRawBufLen(hv);
+		if (destLen < 0 && hv.IsNull()) destLen = 0;
 		if (destLen < 0) return IntrinsicResult(ErrorTypes::FileError("RawData has no buffer"));
 		Value src = ctx.GetArg(1);
 		Value srcHv = Value::Null;
 		src.TryGet(Value::make_string("_handle"), &srcHv);
 		Int32 srcLen = GetRawBufLen(srcHv);
+		if (srcLen < 0 && srcHv.IsNull() && IsRawData(src)) srcLen = 0;
 		if (srcLen < 0) return IntrinsicResult(ErrorTypes::TypeError("RawData", src));
 		Int32 srcOff = (Int32)ctx.GetArg(2).DoubleValue();
 		if (srcOff < 0) srcOff += srcLen;

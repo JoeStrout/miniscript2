@@ -684,6 +684,21 @@ public static class ShellIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
+	// Return true if `v` is a RawData object: a map with the RawData class in
+	// its __isa chain.  (Used to tell a bare `new RawData`, which has no buffer
+	// yet, from some other map that merely lacks a _handle.)
+	private static Boolean IsRawData(Value v) {
+		Value rawDataClass = GetRawDataClassMap();
+		Value cur = v;
+		for (Int32 depth = 0; depth < 256; depth++) {
+			Value next = Value.Null;
+			if (!cur.TryGet(Value.magicIsA, out next)) return false;
+			if (next.RefEquals(rawDataClass)) return true;
+			cur = next;
+		}
+		return false;
+	}
+
 	// Copy `count` bytes from offset `srcOff` of the buffer in `srcHandle` to
 	// offset `destOff` of the buffer in `destHandle`.  The caller has already
 	// checked that both ranges lie within their buffers.  The two may be the
@@ -2136,12 +2151,16 @@ public static class ShellIntrinsics {
 			Value self = ctx.GetArg(0);
 			Value hv = Value.Null;
 			self.TryGet(Value.make_string("_handle"), out hv);
+			// A RawData with no buffer yet (a bare `new RawData`) has no _handle;
+			// like `len`, treat it as holding 0 bytes, on either side of the copy.
 			Int32 destLen = GetRawBufLen(hv);
+			if (destLen < 0 && hv.IsNull()) destLen = 0;
 			if (destLen < 0) return new IntrinsicResult(ErrorTypes.FileError("RawData has no buffer"));
 			Value src = ctx.GetArg(1);
 			Value srcHv = Value.Null;
 			src.TryGet(Value.make_string("_handle"), out srcHv);
 			Int32 srcLen = GetRawBufLen(srcHv);
+			if (srcLen < 0 && srcHv.IsNull() && IsRawData(src)) srcLen = 0;
 			if (srcLen < 0) return new IntrinsicResult(ErrorTypes.TypeError("RawData", src));
 			Int32 srcOff = (Int32)ctx.GetArg(2).DoubleValue();
 			if (srcOff < 0) srcOff += srcLen;

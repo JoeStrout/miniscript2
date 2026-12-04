@@ -8656,6 +8656,29 @@ print dump(b)
 1
 1,2,3,4
 ================================
+==== RawData.copyFrom: a RawData with no buffer, or a 0-byte one, copies 0 bytes
+================================
+a = new RawData
+b = new RawData
+b.resize 4
+z = new RawData
+z.resize 0
+print b.copyFrom(a)
+print a.copyFrom(b)
+print a.copyFrom(a)
+print b.copyFrom(z)
+print z.copyFrom(b)
+print a.copyFrom(b, 0, 1) isa error
+print b.copyFrom({"_handle": null}) isa error
+--------------------------------
+0
+0
+0
+0
+0
+1
+1
+================================
 ==== END OF TESTS
 ================================================================================
 

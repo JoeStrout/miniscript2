@@ -196,6 +196,15 @@ Value map_concat(Value a, Value b) {
         for (int i = lb.NextEntry(-1); i != -1; i = lb.NextEntry(i))
             dst.Set(lb.KeyAt(i), lb.ValueAt(i));
     }
+    // GCMap::Set skips the setter bookkeeping map_set does, so a setter copied
+    // in would go unnoticed.  (No generation bump is needed: the result is
+    // new, so nothing can inherit from it yet.)
+    for (int i = dst.NextEntry(-1); i != -1; i = dst.NextEntry(i)) {
+        if (dst.KeyAt(i).IsSetterKey()) {
+            GCManager::Maps.SetSetterStatus(result.ItemIndex(), -1);
+            break;
+        }
+    }
     return result;
 }
 

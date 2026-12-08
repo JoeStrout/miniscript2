@@ -67,6 +67,35 @@ String StringUtils::Str(List<String> list) {
 	if (list.Count() == 0) return "[]";
 	return  String::New("[\"") + String::Join("\", \"", list) + "\"]";
 }
+String StringUtils::CountNoun(Int32 count,String noun) {
+	if (count == 1) return StringUtils::Format("1 {0}", noun);
+	return StringUtils::Format("{0} {1}s", count, noun);
+}
+String StringUtils::SummarizeMap(Value map) {
+	Int32 funcCount = 0;
+	Int32 mapCount = 0;
+	Int32 otherCount = 0;
+	Value iterKey, iterVal;
+	MapIterator iter = map.Iterator();
+	while (map_iterator_next(&iter, &iterKey, &iterVal)) {
+		Value v = iterVal;
+		if (v.IsFuncRef()) funcCount++;
+		else if (v.IsMap()) mapCount++;
+		else otherCount++;
+	}
+	List<String> parts =  List<String>::New();
+	if (funcCount > 0) parts.Add(CountNoun(funcCount, "function"));
+	if (mapCount > 0) parts.Add(CountNoun(mapCount, "map"));
+	if (otherCount > 0) {
+		if (parts.Count() > 0) parts.Add(CountNoun(otherCount, "other value"));
+		else parts.Add(CountNoun(otherCount, "value"));
+	}
+	String desc;
+	if (parts.Count() == 1) desc = parts[0];
+	else if (parts.Count() == 2) desc = parts[0] + " and " + parts[1];
+	else desc = parts[0] + ", " + parts[1] + ", and " + parts[2];
+	return "(map with " + desc + ")";
+}
 String StringUtils::FormatList(const String& fmt, const List<String>& values) {
 	// Scanned by byte rather than by character: everything we look for
 	// (braces, digits) is ASCII, and UTF-8 never puts an ASCII byte inside a

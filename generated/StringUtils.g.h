@@ -54,6 +54,13 @@ class StringUtils {
 	public: static String Str(List<String> list);
 
 	public: static String Str(Char c);
+
+	// Return a count and noun, e.g. "1 function" or "3 functions".
+	public: static String CountNoun(Int32 count, String noun);
+
+	// Summarize a (non-empty) map by the types of its values, e.g.
+	// "(map with 4 functions, 3 maps, and 12 other values)".
+	public: static String SummarizeMap(Value map);
 	//--- The following is all to support a Format function, equivalent to
 	//--- the one in C#.  The C++ one requires templates and helper functions.
 	public: static String FormatList(const String& fmt, const List<String>& values);

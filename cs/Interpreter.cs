@@ -637,6 +637,10 @@ public class Interpreter {
 			Value result = vm.GetStackValue(vm.BaseIndex);
 			if (!result.IsNull()) {
 				lastImplicitResult = result;
+				// As in MiniScript 1.x, the global `_` holds the most recent
+				// REPL result.  A command with no result (e.g. `x = 5`) leaves
+				// it alone; and a program run by other means never sets it.
+				SetGlobalValue("_", result);
 				if (implicitOutput != null) {
 					// Pass the VM so that nested lists and maps assigned to globals
 					// display by name, as in MiniScript 1.x (print and str do not).

@@ -787,35 +787,6 @@ Boolean App::IsBareImport(String input) {
 	if (i == len) return Boolean(true);
 	return i + 1 < len && s[i] == '/' && s[i + 1] == '/';
 }
-String App::CountNoun(Int32 count,String noun) {
-	if (count == 1) return StringUtils::Format("1 {0}", noun);
-	return StringUtils::Format("{0} {1}s", count, noun);
-}
-String App::SummarizeMap(Value map) {
-	Int32 funcCount = 0;
-	Int32 mapCount = 0;
-	Int32 otherCount = 0;
-	Value iterKey, iterVal;
-	MapIterator iter = map.Iterator();
-	while (map_iterator_next(&iter, &iterKey, &iterVal)) {
-		Value v = iterVal;
-		if (v.IsFuncRef()) funcCount++;
-		else if (v.IsMap()) mapCount++;
-		else otherCount++;
-	}
-	List<String> parts =  List<String>::New();
-	if (funcCount > 0) parts.Add(CountNoun(funcCount, "function"));
-	if (mapCount > 0) parts.Add(CountNoun(mapCount, "map"));
-	if (otherCount > 0) {
-		if (parts.Count() > 0) parts.Add(CountNoun(otherCount, "other value"));
-		else parts.Add(CountNoun(otherCount, "value"));
-	}
-	String desc;
-	if (parts.Count() == 1) desc = parts[0];
-	else if (parts.Count() == 2) desc = parts[0] + " and " + parts[1];
-	else desc = parts[0] + ", " + parts[1] + ", and " + parts[2];
-	return "(map with " + desc + ")";
-}
 void App::RunREPL(Interpreter interp) {
 	CoreIntrinsics::replInList = Value::make_list(0);
 	CoreIntrinsics::replOutList = Value::make_list(0);
@@ -879,15 +850,13 @@ void App::RunREPL(Interpreter interp) {
 				implVal = interp.lastImplicitResult();
 				CoreIntrinsics::replInList.Push(Value::make_string(currentInput));
 				CoreIntrinsics::replOutList.Push(implVal);
-				// Mirror MiniScript 1.x: the global `_` always holds the most
-				// recent implicit REPL result (i.e. _out[-1]).
-				interp.SetGlobalValue("_", implVal);
+				// (The Interpreter itself keeps `_` up to date.)
 				if (!implVal.IsNull()) {
 					IOHelper::PrintNoCR(StringUtils::Format("_out[{0}]: ", idx), TextStyle::Subdued);
 					if (implVal.IsMap() && implVal.MapCount() > 0 && IsBareImport(currentInput)) {
 						// Don't dump a whole imported module; just summarize it.
 						// (The user can enter `_` to see it in full.)
-						IOHelper::Print(SummarizeMap(implVal), TextStyle::Strong);
+						IOHelper::Print(StringUtils::SummarizeMap(implVal), TextStyle::Strong);
 					} else {
 						// Pass the VM so nested globals display by name, as in MiniScript 1.x.
 						IOHelper::Print(implVal.ToString(interp.vm()), TextStyle::Strong);

@@ -77,6 +77,19 @@ struct App {
 	// Returns the source string, or null if the index is out of range.
 	private: static String RecallInput(String indexStr);
 
+	// Return whether the given REPL input is a bare import: just `import`
+	// followed by a string literal (optionally in parentheses), and optionally
+	// a trailing comment.  For such input, the REPL summarizes a map result
+	// rather than displaying the whole module.
+	private: static Boolean IsBareImport(String input);
+
+	// Return a count and noun, e.g. "1 function" or "3 functions".
+	private: static String CountNoun(Int32 count, String noun);
+
+	// Summarize a (non-empty) map by the types of its values, e.g.
+	// "(map with 4 functions, 3 maps, and 12 other values)".
+	private: static String SummarizeMap(Value map);
+
 	// Run the interactive REPL.  Pass an Interpreter that has already run a
 	// script (for -i) to continue in that script's namespace, or null to start
 	// fresh.

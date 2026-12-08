@@ -751,6 +751,71 @@ String App::RecallInput(String indexStr) {
 	if (idx < 0 || idx >= total) return nullptr;
 	return CoreIntrinsics::replInList.ListGet(idx).AsCString();
 }
+Boolean App::IsBareImport(String input) {
+	String s = input.Trim();
+	Int32 len = s.Length();
+	if (!s.StartsWith("import")) return Boolean(false);
+	Int32 i = 6;
+	while (i < len && Lexer::IsWhiteSpace(s[i])) i++;
+	Boolean paren = Boolean(false);
+	if (i < len && s[i] == '(') {
+		paren = Boolean(true);
+		i++;
+		while (i < len && Lexer::IsWhiteSpace(s[i])) i++;
+	}
+	// Next must be a string literal (in which "" is an escaped quote).
+	if (i >= len || s[i] != '"') return false;
+	i++;
+	while (Boolean(true)) {
+		if (i >= len) return Boolean(false);
+		if (s[i] == '"') {
+			if (i + 1 < len && s[i + 1] == '"') {
+				i += 2;
+				continue;
+			}
+			i++;
+			break;
+		}
+		i++;
+	}
+	while (i < len && Lexer::IsWhiteSpace(s[i])) i++;
+	if (paren) {
+		if (i >= len || s[i] != ')') return Boolean(false);
+		i++;
+		while (i < len && Lexer::IsWhiteSpace(s[i])) i++;
+	}
+	if (i == len) return Boolean(true);
+	return i + 1 < len && s[i] == '/' && s[i + 1] == '/';
+}
+String App::CountNoun(Int32 count,String noun) {
+	if (count == 1) return StringUtils::Format("1 {0}", noun);
+	return StringUtils::Format("{0} {1}s", count, noun);
+}
+String App::SummarizeMap(Value map) {
+	Int32 funcCount = 0;
+	Int32 mapCount = 0;
+	Int32 otherCount = 0;
+	Value iterKey, iterVal;
+	MapIterator iter = map.Iterator();
+	while (map_iterator_next(&iter, &iterKey, &iterVal)) {
+		Value v = iterVal;
+		if (v.IsFuncRef()) funcCount++;
+		else if (v.IsMap()) mapCount++;
+		else otherCount++;
+	}
+	List<String> parts =  List<String>::New();
+	if (funcCount > 0) parts.Add(CountNoun(funcCount, "function"));
+	if (mapCount > 0) parts.Add(CountNoun(mapCount, "map"));
+	if (otherCount > 0) {
+		if (parts.Count() > 0) parts.Add(CountNoun(otherCount, "other value"));
+		else parts.Add(CountNoun(otherCount, "value"));
+	}
+	String desc;
+	if (parts.Count() == 1) desc = parts[0];
+	else if (parts.Count() == 2) desc = parts[0] + " and " + parts[1];
+	else desc = parts[0] + ", " + parts[1] + ", and " + parts[2];
+	return "(map with " + desc + ")";
+}
 void App::RunREPL(Interpreter interp) {
 	CoreIntrinsics::replInList = Value::make_list(0);
 	CoreIntrinsics::replOutList = Value::make_list(0);
@@ -819,8 +884,14 @@ void App::RunREPL(Interpreter interp) {
 				interp.SetGlobalValue("_", implVal);
 				if (!implVal.IsNull()) {
 					IOHelper::PrintNoCR(StringUtils::Format("_out[{0}]: ", idx), TextStyle::Subdued);
-					// Pass the VM so nested globals display by name, as in MiniScript 1.x.
-					IOHelper::Print(implVal.ToString(interp.vm()), TextStyle::Strong);
+					if (implVal.IsMap() && implVal.MapCount() > 0 && IsBareImport(currentInput)) {
+						// Don't dump a whole imported module; just summarize it.
+						// (The user can enter `_` to see it in full.)
+						IOHelper::Print(SummarizeMap(implVal), TextStyle::Strong);
+					} else {
+						// Pass the VM so nested globals display by name, as in MiniScript 1.x.
+						IOHelper::Print(implVal.ToString(interp.vm()), TextStyle::Strong);
+					}
 				}
 			}
 			currentInput = nullptr;

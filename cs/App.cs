@@ -840,6 +840,81 @@ public struct App {
 		return CoreIntrinsics.replInList.ListGet(idx).AsCString();
 	}
 
+	// Return whether the given REPL input is a bare import: just `import`
+	// followed by a string literal (optionally in parentheses), and optionally
+	// a trailing comment.  For such input, the REPL summarizes a map result
+	// rather than displaying the whole module.
+	private static Boolean IsBareImport(String input) {
+		String s = input.Trim();
+		Int32 len = s.Length;
+		if (!s.StartsWith("import")) return false;
+		Int32 i = 6;
+		while (i < len && Lexer.IsWhiteSpace(s[i])) i++;
+		Boolean paren = false;
+		if (i < len && s[i] == '(') {
+			paren = true;
+			i++;
+			while (i < len && Lexer.IsWhiteSpace(s[i])) i++;
+		}
+		// Next must be a string literal (in which "" is an escaped quote).
+		if (i >= len || s[i] != '"') return false;
+		i++;
+		while (true) {
+			if (i >= len) return false;
+			if (s[i] == '"') {
+				if (i + 1 < len && s[i + 1] == '"') {
+					i += 2;
+					continue;
+				}
+				i++;
+				break;
+			}
+			i++;
+		}
+		while (i < len && Lexer.IsWhiteSpace(s[i])) i++;
+		if (paren) {
+			if (i >= len || s[i] != ')') return false;
+			i++;
+			while (i < len && Lexer.IsWhiteSpace(s[i])) i++;
+		}
+		if (i == len) return true;
+		return i + 1 < len && s[i] == '/' && s[i + 1] == '/';
+	}
+
+	// Return a count and noun, e.g. "1 function" or "3 functions".
+	private static String CountNoun(Int32 count, String noun) {
+		if (count == 1) return StringUtils.Format("1 {0}", noun);
+		return StringUtils.Format("{0} {1}s", count, noun);
+	}
+
+	// Summarize a (non-empty) map by the types of its values, e.g.
+	// "(map with 4 functions, 3 maps, and 12 other values)".
+	private static String SummarizeMap(Value map) {
+		Int32 funcCount = 0;
+		Int32 mapCount = 0;
+		Int32 otherCount = 0;
+		// CPP: Value iterKey, iterVal;
+		MapIterator iter = map.Iterator();
+		while (Value.map_iterator_next(ref iter)) { // CPP: while (map_iterator_next(&iter, &iterKey, &iterVal)) {
+			Value v = iter.Val; // CPP: Value v = iterVal;
+			if (v.IsFuncRef()) funcCount++;
+			else if (v.IsMap()) mapCount++;
+			else otherCount++;
+		}
+		List<String> parts = new List<String>();
+		if (funcCount > 0) parts.Add(CountNoun(funcCount, "function"));
+		if (mapCount > 0) parts.Add(CountNoun(mapCount, "map"));
+		if (otherCount > 0) {
+			if (parts.Count > 0) parts.Add(CountNoun(otherCount, "other value"));
+			else parts.Add(CountNoun(otherCount, "value"));
+		}
+		String desc;
+		if (parts.Count == 1) desc = parts[0];
+		else if (parts.Count == 2) desc = parts[0] + " and " + parts[1];
+		else desc = parts[0] + ", " + parts[1] + ", and " + parts[2];
+		return "(map with " + desc + ")";
+	}
+
 	// Run the interactive REPL.  Pass an Interpreter that has already run a
 	// script (for -i) to continue in that script's namespace, or null to start
 	// fresh.
@@ -919,8 +994,14 @@ public struct App {
 					interp.SetGlobalValue("_", implVal);
 					if (!implVal.IsNull()) {
 						IOHelper.PrintNoCR(StringUtils.Format("_out[{0}]: ", idx), TextStyle.Subdued);
-						// Pass the VM so nested globals display by name, as in MiniScript 1.x.
-						IOHelper.Print(implVal.ToString(interp.vm), TextStyle.Strong);
+						if (implVal.IsMap() && implVal.MapCount() > 0 && IsBareImport(currentInput)) {
+							// Don't dump a whole imported module; just summarize it.
+							// (The user can enter `_` to see it in full.)
+							IOHelper.Print(SummarizeMap(implVal), TextStyle.Strong);
+						} else {
+							// Pass the VM so nested globals display by name, as in MiniScript 1.x.
+							IOHelper.Print(implVal.ToString(interp.vm), TextStyle.Strong);
+						}
 					}
 				}
 				currentInput = null;

@@ -20,6 +20,9 @@ using System.Collections.Generic;
 #endif
 #include <cstdio>
 #include <cstdlib>
+#if USE_EDITLINE
+#include "editline/editline.h"
+#endif
 
 // Read one line from the given stream, with the same contract as POSIX getline:
 // fills a malloc'd buffer (growing it as needed), keeps the newline, and returns
@@ -192,13 +195,46 @@ public static class IOHelper {
 		//*** END CS_ONLY ***
 
 		/*** BEGIN CPP_ONLY ***
-		std::cout << prompt.c_str() << std::flush;
-		SetStyle(inputStyle);
 		// If the `key` module has put the terminal in raw (cbreak) mode, drop
 		// back to cooked mode so the user gets echo and line editing here. We
 		// leave it cooked afterward (last-writer-wins); the next key.get/
 		// key.available re-enters raw mode.
 		Keyboard::EnterCookedMode();
+
+		#if USE_EDITLINE
+		// On an interactive terminal, read through editline, for line editing
+		// and history (shared with the REPL).  Redirected input keeps the plain
+		// path below, which (unlike editline) also returns a final line that
+		// lacks a newline.
+		if (isatty(fileno(stdin))) {
+			// Editline redraws its prompt as the user edits, so give it only
+			// the prompt's last line; print anything before that ourselves.
+			std::string fullPrompt(prompt.c_str());
+			size_t lastNL = fullPrompt.rfind('\n');
+			std::string elPrompt = fullPrompt;
+			if (lastNL != std::string::npos) {
+				std::cout << fullPrompt.substr(0, lastNL + 1);
+				elPrompt = fullPrompt.substr(lastNL + 1);
+			}
+			std::cout << std::flush;
+			elPrompt += GetStyleTermCode(inputStyle).c_str();
+			char* rawLine = readline(elPrompt.c_str());
+			NoteStyleSet(inputStyle);
+			// A Ctrl-C (when the host handles it) makes editline return an
+			// empty line; report that as EOF, as the plain path does.
+			if (!rawLine || Interrupt::Pending()) {
+				free(rawLine);
+				*result = String(nullptr);
+				return false;
+			}
+			*result = String(rawLine);
+			free(rawLine);
+			return true;
+		}
+		#endif
+
+		std::cout << prompt.c_str() << std::flush;
+		SetStyle(inputStyle);
 		char *line = NULL;
 		size_t len = 0;
 

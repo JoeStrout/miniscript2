@@ -382,7 +382,7 @@ Requirements
 This is a framework-dependent .NET build, intended as a fallback for
 platforms not covered by the native builds (e.g. ARM Linux, FreeBSD).
 The native builds are faster and self-contained; prefer them where
-available.  This build needs .NET 6 or later, from:
+available.  This build needs .NET 8 or later, from:
 
     https://dotnet.microsoft.com/download
 "

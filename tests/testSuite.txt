@@ -8763,6 +8763,91 @@ print b.copyFrom({"_handle": null}) isa error
 1
 1
 ================================
+==== FileHandle.atEnd is true as soon as the last data is read, without another
+==== read having to fail first; so a `while not f.atEnd` loop gets no extra line
+================================
+path = "_atEndTest.tmp"
+f = file.open(path, "w")
+print f.atEnd
+f.write "one" + char(10) + "two" + char(10)
+print f.atEnd
+f.close
+f = file.open(path, "r")
+while not f.atEnd
+	print "[" + f.readLine + "]"
+end while
+f.position = 0
+print f.atEnd
+print f.read(7).len + " " + f.atEnd
+print f.read(1).len + " " + f.atEnd
+f.close
+// in read/write mode, checking atEnd must not disturb reads or writes
+f = file.open(path, "r+")
+f.write "ONE"
+print f.atEnd
+f.position = 8
+print f.atEnd
+f.write "three"
+print f.atEnd
+f.write "!"
+f.position = 0
+print f.read.split(char(10))
+print f.atEnd
+f.close
+// an empty file is at its end from the start
+f = file.open(path, "w"); f.close
+f = file.open(path, "r")
+print f.atEnd
+f.close
+file.delete path
+--------------------------------
+1
+1
+[one]
+[two]
+0
+7 0
+1 1
+0
+1
+1
+["ONE", "two", "three!"]
+1
+1
+================================
+==== file.readLines: a CRLF split across a 4096-byte buffer boundary is still
+==== just one line break (issue #58)
+================================
+CR = char(13); LF = char(10)
+path = "_readLinesTest.tmp"
+check = function(text)
+	r = new RawData
+	r.resize text.len
+	r.setUtf8 0, text
+	file.saveRaw path, r
+	lens = []
+	for line in file.readLines(path)
+		lens.push line.len
+	end for
+	print lens
+end function
+check "a"*4095 + CR + LF + "bc"
+check "a"*4095 + CR + LF
+check "a"*4095 + CR + LF + CR + LF + "bc"
+check "a"*4095 + CR + "bc"
+check "a"*4095 + LF + LF + "bc"
+check "a"*4094 + CR + LF + LF + "bc"
+check "a"*4095 + CR + LF + "b"*4094 + CR + LF + "c"
+file.delete path
+--------------------------------
+[4095, 2]
+[4095]
+[4095, 0, 2]
+[4095, 2]
+[4095, 0, 2]
+[4094, 0, 2]
+[4095, 4094, 1]
+================================
 ==== END OF TESTS
 ================================================================================
 

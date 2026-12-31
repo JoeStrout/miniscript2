@@ -729,7 +729,15 @@ Int32 ShellIntrinsics::GetFilePosition(Value handleVal) {
 Boolean ShellIntrinsics::IsFileAtEnd(Value handleVal) {
 	if (!handleVal.IsHandle()) return Boolean(true);
 	CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
-	return !h || !h->f || feof(h->f) != 0;
+	if (!h || !h->f || feof(h->f)) return true;
+	// feof is set only once a read has *failed* for lack of data; so, as in
+	// C#, compare the position to the size.  (Any write still buffered ends
+	// at the current position, so the size on disk will do.)  Things like
+	// pipes have no size, so for those, feof is all we have.
+	struct stat stats;
+	if (fstat(fileno(h->f), &stats) != 0 || (stats.st_mode & S_IFMT) != S_IFREG) return false;
+	long pos = ftell(h->f);
+	return pos >= 0 && pos >= stats.st_size;
 }
 void ShellIntrinsics::SeekFilePosition(Value handleVal,Int32 pos) {
 	if (!handleVal.IsHandle()) return;
@@ -883,11 +891,14 @@ Value ShellIntrinsics::FsReadLines(String path) {
 	Value result = Value::make_list(16);
 	char buf[4096];
 	std::string partial;	// start of a line that continues into the next buffer
+	bool endedWithCR = false;	// true if the previous buffer ended with '\r'
 	while (!feof(f)) {
 		size_t n = fread(buf, 1, sizeof(buf), f);
 		if (n == 0) break;
-		int start = 0;
-		for (int i = 0; i < (int)n; i++) {
+		// A '\n' here may be the rest of a CRLF split between buffers.
+		int start = (endedWithCR && buf[0] == '\n') ? 1 : 0;
+		endedWithCR = (buf[n-1] == '\r');
+		for (int i = start; i < (int)n; i++) {
 			if (buf[i] == '\n' || buf[i] == '\r') {
 				String line(buf + start, i - start);
 				if (!partial.empty()) {

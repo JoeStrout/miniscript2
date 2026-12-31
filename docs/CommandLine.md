@@ -24,10 +24,11 @@ Download the archive for your platform from the [releases](https://github.com/Jo
 | macOS (Intel and Apple Silicon) | `miniscript-mac.zip` | `miniscript` |
 | Linux (x86-64) | `miniscript-linux.tar.gz` | `miniscript` |
 | Windows (x86-64) | `miniscript-win.zip` | `miniscript.exe` |
-| Other (requires .NET 6 or later) | `miniscript-csharp.zip` | `miniscript-csharp.dll` |
+| Other (requires .NET 8 or later) | `miniscript-csharp.zip` | `miniscript-csharp.dll` |
 
 Each archive unpacks to a single folder containing the executable, a `lib`
-folder of library modules, and the documentation.  Place this folder wherever you like.  
+folder of library modules, a folder of example scripts, and the documentation.
+Place this folder wherever you like.  
 You can run MiniScript right from that folder.  To run it from anywhere, either add the
 folder to your `PATH`, or (on macOS and Linux) put a symbolic link to the executable 
 somewhere already on your `PATH`, such as `/usr/local/bin`:
@@ -236,6 +237,8 @@ So you can reuse an earlier result in a new calculation:
 _out[4]: 21
 ```
 
+You can also use a single underscore (`_`) to refer to the last result, equivalent to `_out[-1]`.
+
 `reset` clears all global variables, and both history lists, giving you a
 fresh start without leaving the REPL.
 
@@ -286,7 +289,8 @@ documented in the MiniScript Manual.
 The standard `input` intrinsic also gains line editing in the native macOS and
 Linux builds.  When reading from a terminal, the user can move within the line
 with the left and right arrow keys, and step through previous inputs with the
-up and down arrow keys, just as in the REPL.
+up and down arrow keys, just as in the REPL.  In fact the two share one history:
+at an `input` prompt you can recall lines entered in the REPL, and vice versa.
 
 ### `exec`
 

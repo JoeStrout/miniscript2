@@ -70,7 +70,7 @@ bool App::compileMode = Boolean(false);
 double App::sliceSeconds = 1.0 / 60.0;
 void App::MainProgram(List<String> args) {
 	value_init_constants();
-	CoreIntrinsics::hostVersion = "2.0.0";
+	CoreIntrinsics::hostVersion = "2.0.1";
 	CoreIntrinsics::hostName = "Command-Line";
 	#if _WIN32 || _WIN64
 		CoreIntrinsics::hostName = "Command-Line (Windows)";
@@ -315,7 +315,7 @@ void App::PrintBanner() {
 	#else
 	#define VARIANT "(switch)"
 	#endif
-	IOHelper::Print("MiniScript 2.0", TextStyle::Strong);
+	IOHelper::Print(StringUtils::Format("MiniScript {0}", CoreIntrinsics::hostVersion), TextStyle::Strong);
 	IOHelper::Print(
 		"Build: C++ " VARIANT " version, built " __DATE__ " " __TIME__,
 		TextStyle::Subdued

@@ -123,7 +123,7 @@ public static class CoreIntrinsics {
 
 	// The version of MiniScript itself (as opposed to the host app).  This is
 	// also part of the stamp on compiled bytecode files (see BytecodeFile).
-	public const String MiniScriptVersion = "2.0.0";
+	public const String MiniScriptVersion = "2.0.1";
 
 	// Host app identity — set these before the first call to `version`.
 	public static String hostName = "";

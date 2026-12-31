@@ -93,7 +93,7 @@ String CoreIntrinsics::PlatformName() {
 	return String("Unknown");
 	#endif
 }
-const String CoreIntrinsics::MiniScriptVersion = "2.0.0";
+const String CoreIntrinsics::MiniScriptVersion = "2.0.1";
 String CoreIntrinsics::hostName = "";
 String CoreIntrinsics::hostInfo = "";
 String CoreIntrinsics::hostVersion = "";

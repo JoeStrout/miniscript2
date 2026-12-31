@@ -73,7 +73,7 @@ public struct App {
 
 	public static void MainProgram(List<String> args) {
 		// CPP: value_init_constants();
-		CoreIntrinsics.hostVersion = "2.0.0";
+		CoreIntrinsics.hostVersion = "2.0.1";
 		CoreIntrinsics.hostName = "Command-Line";
 		/*** BEGIN CPP_ONLY ***
 		#if _WIN32 || _WIN64
@@ -346,7 +346,7 @@ public struct App {
 		#define VARIANT "(switch)"
 		#endif
 		*** END CPP_ONLY ***/
-		IOHelper.Print("MiniScript 2.0", TextStyle.Strong);
+		IOHelper.Print(StringUtils.Format("MiniScript {0}", CoreIntrinsics.hostVersion), TextStyle.Strong);
 		IOHelper.Print(
 			"Build: C# version", // CPP: "Build: C++ " VARIANT " version, built " __DATE__ " " __TIME__,
 			TextStyle.Subdued

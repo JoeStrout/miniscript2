@@ -282,6 +282,7 @@ typedef struct Value {
     bool          Lookup(Value key, Value* out_value) const;
     bool          LookupWithOrigin(Value key, Value* out_value, Value* out_super) const;
     Value         MapConcat(Value b) const;
+    Value         LastKey() const;
     Value         NthEntry(int n) const;
     int           IterNext(int iter) const;
     Value         IterEntry(int iter) const;

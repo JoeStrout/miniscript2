@@ -1152,6 +1152,14 @@ public readonly struct Value {
 		m.Clear();
 	}
 
+	// Return the last key in iteration order, or null if the map is empty.
+	public Value LastKey() {
+		if (!IsMap()) return Value.Null;
+		ref GCMap m = ref GCManager.Maps.GetRef(ItemIndex());
+		int last = m.LastEntry();
+		return last == -1 ? Value.Null : m.KeyAt(last);
+	}
+
 	public Value NthEntry(int n) {
 		if (!IsMap()) return Value.Null;
 		GCMap m = GCManager.Maps.Get(ItemIndex());

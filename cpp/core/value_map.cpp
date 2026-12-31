@@ -249,6 +249,14 @@ bool map_iterator_next(MapIterator* iter, Value* out_key, Value* out_value) {
     return true;
 }
 
+// Return the last key in iteration order, or null if the map is empty.
+Value Value::LastKey() const {
+    if (!IsMap()) return Value::null;
+    GCMap& m = GCManager::Maps.GetRef(ItemIndex());
+    int last = m.LastEntry();
+    return last == -1 ? Value::null : m.KeyAt(last);
+}
+
 Value Value::NthEntry(int n) const {
     Value map_val = *this;
     if (!map_val.IsMap()) return Value::null;

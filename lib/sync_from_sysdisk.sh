@@ -8,6 +8,9 @@
 SRC_DIR="$HOME/svnrepo/minimicro-sysdisk/sys/lib"
 DEST_DIR="$(dirname "$0")"
 
+# matrixUtil.ms is deliberately not listed: the sysdisk version requires the
+# intrinsic Matrix class (as in raylib-miniscript), which command-line
+# MiniScript lacks.  Ours is the older, pure-MiniScript version.
 FILES=(
     dateTime.ms
     grfon.ms
@@ -16,7 +19,6 @@ FILES=(
     listUtil.ms
     mapUtil.ms
     mathUtil.ms
-    matrixUtil.ms
     qa.ms
     stringUtil.ms
     tsv.ms

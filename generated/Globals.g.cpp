@@ -109,6 +109,12 @@ Int32 GlobalsStorage::NextAssignedSlot(Int32 startSlot) {
 	}
 	return -1;
 }
+Int32 GlobalsStorage::LastAssignedSlot() {
+	for (Int32 i = _values.Count() - 1; i >= 0; i--) {
+		if (!_values[i].IsUnassigned()) return i;
+	}
+	return -1;
+}
 void GlobalsStorage::MarkChildren() {
 	for (Int32 i = 0; i < _names.Count(); i++) {
 		GCManager::Mark(_names[i]);

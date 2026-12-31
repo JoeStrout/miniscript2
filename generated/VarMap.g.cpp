@@ -86,6 +86,13 @@ Int32 VarMapBackingStorage::NextAssignedRegEntry(Int32 startIdx) {
 	}
 	return -1;
 }
+Int32 VarMapBackingStorage::LastAssignedRegEntry() {
+	for (Int32 i = _regOrder.Count() - 1; i >= 0; i--) {
+		Int32 regIdx = _regIndices[i];
+		if (!_names[regIdx].IsNull()) return i;
+	}
+	return -1;
+}
 Value VarMapBackingStorage::GetRegEntryKey(Int32 i) {
 	if (i < 0 || i >= _regOrder.Count()) return Value::Null;
 	return _regOrder[i];

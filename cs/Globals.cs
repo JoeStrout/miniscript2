@@ -334,6 +334,14 @@ public class Globals {
 		return -1;
 	}
 
+	// Find the last assigned slot, or -1 if there are none.
+	public Int32 LastAssignedSlot() {
+		for (Int32 i = _values.Count - 1; i >= 0; i--) {
+			if (!_values[i].IsUnassigned()) return i;
+		}
+		return -1;
+	}
+
 	// ── GC ────────────────────────────────────────────────────────────────────
 
 	// Mark every name and value held here.  Reached from GCMap.MarkChildren on

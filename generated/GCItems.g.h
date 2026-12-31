@@ -233,6 +233,10 @@ struct GCMap {
 
 	public: Int32 NextEntry(Int32 after);
 
+	// Return the last entry NextEntry would reach, or -1 if the map is empty.
+	// Phases are as in NextEntry, but searched back to front.
+	public: Int32 LastEntry();
+
 	public: Value KeyAt(Int32 i);
 
 	public: Value ValueAt(Int32 i);

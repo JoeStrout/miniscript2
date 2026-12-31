@@ -412,9 +412,17 @@ available.  This build needs .NET 6 or later, from:
     done
     cp LICENSE "$STAGE/LICENSE"
 
+    # The version comes from the same line of cs/App.cs that push_release reads.
+    local VERSION
+    VERSION=$(sed -n 's/.*CoreIntrinsics\.hostVersion = "\([^"]*\)".*/\1/p' cs/App.cs | head -1)
+    if [ -z "$VERSION" ]; then
+        echo "Could not find hostVersion in cs/App.cs."
+        exit 1
+    fi
+
     # Values go in through the environment rather than awk -v, which would
     # treat the backslash in .\miniscript as an escape.
-    LABEL="$LABEL" RUN="$RUN" EXE_LIST="$EXE_LIST" REQUIREMENTS="$REQUIREMENTS" awk '
+    VERSION="$VERSION" LABEL="$LABEL" RUN="$RUN" EXE_LIST="$EXE_LIST" REQUIREMENTS="$REQUIREMENTS" awk '
         function subst(line, key, val,   i) {
             while ((i = index(line, key)) > 0)
                 line = substr(line, 1, i - 1) val substr(line, i + length(key))
@@ -422,7 +430,11 @@ available.  This build needs .NET 6 or later, from:
         }
         $0 == "@EXE_LIST@"     { print ENVIRON["EXE_LIST"]; next }
         $0 == "@REQUIREMENTS@" { print ENVIRON["REQUIREMENTS"]; next }
-        { print subst(subst($0, "@PLATFORM@", ENVIRON["LABEL"]), "@RUN@", ENVIRON["RUN"]) }
+        {
+            line = subst($0, "@VERSION@", ENVIRON["VERSION"])
+            line = subst(line, "@PLATFORM@", ENVIRON["LABEL"])
+            print subst(line, "@RUN@", ENVIRON["RUN"])
+        }
     ' tools/dist-README.txt > "$STAGE/README.txt"
 
     # COPYFILE_DISABLE keeps macOS tar from adding ._ resource-fork files;

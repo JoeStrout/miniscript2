@@ -199,6 +199,9 @@ class GlobalsStorage : public std::enable_shared_from_this<GlobalsStorage> {
 	// the Dictionary walk it replaces, it is O(1) per step.
 	public: Int32 NextAssignedSlot(Int32 startSlot);
 
+	// Find the last assigned slot, or -1 if there are none.
+	public: Int32 LastAssignedSlot();
+
 	// ── GC ────────────────────────────────────────────────────────────────────
 
 	// Mark every name and value held here.  Reached from GCMap.MarkChildren on
@@ -386,6 +389,9 @@ struct Globals {
 	// the Dictionary walk it replaces, it is O(1) per step.
 	public: inline Int32 NextAssignedSlot(Int32 startSlot) const;
 
+	// Find the last assigned slot, or -1 if there are none.
+	public: inline Int32 LastAssignedSlot() const;
+
 	// ── GC ────────────────────────────────────────────────────────────────────
 
 	// Mark every name and value held here.  Reached from GCMap.MarkChildren on
@@ -484,6 +490,7 @@ inline void Globals::SetPerProgramValue(Int32 index,Value value) const { return 
 inline void Globals::ResetPerProgramValues() const { return get()->ResetPerProgramValues(); }
 inline String Globals::PerProgramName(Value v) const { return get()->PerProgramName(v); }
 inline Int32 Globals::NextAssignedSlot(Int32 startSlot) const { return get()->NextAssignedSlot(startSlot); }
+inline Int32 Globals::LastAssignedSlot() const { return get()->LastAssignedSlot(); }
 inline void Globals::MarkChildren() const { return get()->MarkChildren(); }
 
 } // end of namespace MiniScript

@@ -8,7 +8,7 @@ See [What's New in MiniScript 2](docs/NewInMS2.md) (also available in [PDF form]
 
 ## Download a Pre-Built Binary
 
-[Command-line MiniScript](docs/CommandLine.md) is available as a binary for Windows, Linux, and Mac, as well as a C# version that can be used on any .NET system.  Go to the [Releases](https://github.com/JoeStrout/miniscript2/releases) page to find the latest .zip or .gz achieve for your platform.
+[Command-line MiniScript](docs/CommandLine.md) is available as a binary for Windows, Linux, and Mac, as well as a C# version that can be used on any .NET system.  Go to the [Releases](https://github.com/JoeStrout/miniscript2/releases) page to find the latest .zip or .gz archive for your platform.
 
 ## Building
 

@@ -524,6 +524,30 @@ public struct GCMap : IGCItem {
 		return -1;
 	}
 
+	// Return the last entry NextEntry would reach, or -1 if the map is empty.
+	// Phases are as in NextEntry, but searched back to front.
+	public Int32 LastEntry() {
+		if (_gb != null) return _gb.LastAssignedSlot();
+
+		if (_order != null) {
+			EnsureOrder();
+			// Drop trailing tombstones rather than just stepping over them;
+			// otherwise popping a map empty would rescan an ever-longer run.
+			Int32 last = _order.Count - 1;
+			while (last >= 0 && _order[last].IsUnassigned()) {
+				_order.RemoveAt(last);
+				last--;
+			}
+			if (last >= 0) return last;
+		}
+
+		if (_vmb != null) {
+			Int32 found = _vmb.LastAssignedRegEntry();
+			if (found >= 0) return -(found + 2);
+		}
+		return -1;
+	}
+
 	public Value KeyAt(Int32 i) {
 		if (_gb != null) return _gb.NameAtSlot(i);
 		if (i < -1 && _vmb != null) {

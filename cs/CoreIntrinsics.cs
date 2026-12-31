@@ -950,7 +950,7 @@ public static class CoreIntrinsics {
 
 		// pop(self)
 		f = Intrinsic.Create("pop");
-		f.SetNote("Remove and return the last element of a list, or remove and return some key of a map.");
+		f.SetNote("Remove and return the last element of a list, or the last-inserted key of a map.");
 		f.AffectsState = true;
 		f.AddParam("self");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
@@ -960,12 +960,9 @@ public static class CoreIntrinsics {
 				result = self.Pop();
 			} else if (self.IsMap()) {
 				if (self.MapCount() == 0) return new IntrinsicResult(Value.Null);
-				MapIterator iter = self.Iterator();
-				if (Value.map_iterator_next(ref iter)) { // CPP: if (map_iterator_next(&iter, &result, nullptr)) {
-					result = iter.Key;             // CPP: // remove key that was found
-					self.MapRemove(result);
-					ctx.vm.NoteKeyRemoved(result);
-				}
+				result = self.LastKey();
+				self.MapRemove(result);
+				ctx.vm.NoteKeyRemoved(result);
 			} else {
 				return new IntrinsicResult(ErrorTypes.TypeError("list or map", self));
 			}
@@ -974,7 +971,7 @@ public static class CoreIntrinsics {
 
 		// pull(self)
 		f = Intrinsic.Create("pull");
-		f.SetNote("Remove and return the first element of a list, or remove and return some key of a map.");
+		f.SetNote("Remove and return the first element of a list, or the first-inserted key of a map.");
 		f.AffectsState = true;
 		f.AddParam("self");
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {

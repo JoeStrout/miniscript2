@@ -250,6 +250,27 @@ Int32 GCMap::NextEntry(Int32 after) {
 	}
 	return -1;
 }
+Int32 GCMap::LastEntry() {
+	if (!IsNull(_gb)) return _gb.LastAssignedSlot();
+
+	if (!IsNull(_order)) {
+		EnsureOrder();
+		// Drop trailing tombstones rather than just stepping over them;
+		// otherwise popping a map empty would rescan an ever-longer run.
+		Int32 last = _order.Count() - 1;
+		while (last >= 0 && _order[last].IsUnassigned()) {
+			_order.RemoveAt(last);
+			last--;
+		}
+		if (last >= 0) return last;
+	}
+
+	if (!IsNull(_vmb)) {
+		Int32 found = _vmb.LastAssignedRegEntry();
+		if (found >= 0) return -(found + 2);
+	}
+	return -1;
+}
 Value GCMap::KeyAt(Int32 i) {
 	if (!IsNull(_gb)) return _gb.NameAtSlot(i);
 	if (i < -1 && !IsNull(_vmb)) {

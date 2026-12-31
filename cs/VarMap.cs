@@ -118,6 +118,16 @@ public class VarMapBacking {
 		return -1;
 	}
 
+	// Find the last assigned register entry.  Returns the index into _regOrder,
+	// or -1 if none found.
+	public Int32 LastAssignedRegEntry() {
+		for (Int32 i = _regOrder.Count - 1; i >= 0; i--) {
+			Int32 regIdx = _regIndices[i];
+			if (!_names[regIdx].IsNull()) return i;
+		}
+		return -1;
+	}
+
 	// Get the variable name (key) for the ith register entry in insertion order.
 	public Value GetRegEntryKey(Int32 i) {
 		if (i < 0 || i >= _regOrder.Count) return Value.Null;

@@ -1,4 +1,4 @@
-MiniScript 2.0 (@PLATFORM@)
+MiniScript @VERSION@ (@PLATFORM@)
 
 Contents
 --------

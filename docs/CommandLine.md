@@ -58,8 +58,8 @@ Run `miniscript` with no arguments to start the REPL (read-eval-print loop):
 
 ```
 $ miniscript
-MiniScript 2.0
-Build: C++ (goto) version, built Oct 12 2026 09:22:51
+MiniScript 2.0.1
+Build: C++ (goto) version, built Dec 30 2026 09:22:51
 Enter !help for REPL help.
 
  _in[0]: x = 6 * 7
@@ -282,6 +282,11 @@ documented in the MiniScript Manual.
 | `key` | Single-keystroke keyboard input; see [`key`](#key). |
 | `gc` | Access to the garbage collector: `gc.collect` runs a full collection, and `gc.stats` returns a map of statistics. |
 | `_in`, `_out`, `reset` | REPL history and reset; see [The REPL](#the-repl). |
+
+The standard `input` intrinsic also gains line editing in the native macOS and
+Linux builds.  When reading from a terminal, the user can move within the line
+with the left and right arrow keys, and step through previous inputs with the
+up and down arrow keys, just as in the REPL.
 
 ### `exec`
 

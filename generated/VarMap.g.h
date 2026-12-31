@@ -42,6 +42,10 @@ class VarMapBackingStorage : public std::enable_shared_from_this<VarMapBackingSt
 	// Returns the index into _regOrder, or -1 if none found.
 	public: Int32 NextAssignedRegEntry(Int32 startIdx);
 
+	// Find the last assigned register entry.  Returns the index into _regOrder,
+	// or -1 if none found.
+	public: Int32 LastAssignedRegEntry();
+
 	// Get the variable name (key) for the ith register entry in insertion order.
 	public: Value GetRegEntryKey(Int32 i);
 
@@ -127,6 +131,10 @@ struct VarMapBacking {
 	// Returns the index into _regOrder, or -1 if none found.
 	public: inline Int32 NextAssignedRegEntry(Int32 startIdx) const;
 
+	// Find the last assigned register entry.  Returns the index into _regOrder,
+	// or -1 if none found.
+	public: inline Int32 LastAssignedRegEntry() const;
+
 	// Get the variable name (key) for the ith register entry in insertion order.
 	public: inline Value GetRegEntryKey(Int32 i) const;
 
@@ -180,6 +188,7 @@ inline Boolean VarMapBacking::TryRemove(Value key) const { return get()->TryRemo
 inline Boolean VarMapBacking::HasKey(Value key) const { return get()->HasKey(key); }
 inline Int32 VarMapBacking::RegEntryCount() const { return get()->RegEntryCount(); }
 inline Int32 VarMapBacking::NextAssignedRegEntry(Int32 startIdx) const { return get()->NextAssignedRegEntry(startIdx); }
+inline Int32 VarMapBacking::LastAssignedRegEntry() const { return get()->LastAssignedRegEntry(); }
 inline Value VarMapBacking::GetRegEntryKey(Int32 i) const { return get()->GetRegEntryKey(i); }
 inline Value VarMapBacking::GetRegEntryValue(Int32 i) const { return get()->GetRegEntryValue(i); }
 inline void VarMapBacking::MarkChildren() const { return get()->MarkChildren(); }

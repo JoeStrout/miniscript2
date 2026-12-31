@@ -4,17 +4,10 @@
 # Uses pandoc (GitHub-flavored Markdown, including [!NOTE]-style alerts)
 # plus WeasyPrint as the PDF engine, styled by tools/md2pdf.css.
 #
-# Both tools live in the `docs` micromamba environment; there are no
-# Homebrew bottles for either on Intel macOS, so they come from conda-forge
-# instead.  To recreate that environment:
+# Both tools live in the `docs` micromamba environment, and come from
+# conda-forge.  To recreate that environment:
 #
-#   micromamba create -y -n docs -c conda-forge pandoc pango python=3.12 pip
-#   micromamba run -n docs pip install weasyprint
-#   # ctypes' find_library needs unversioned names, or it picks up
-#   # Homebrew's glib and WeasyPrint segfaults:
-#   cd ~/micromamba/envs/docs/lib
-#   ln -sf libgobject-2.0.0.dylib libgobject-2.0.dylib
-#   ln -sf libglib-2.0.0.dylib libglib-2.0.dylib
+#   micromamba create -y -n docs -c conda-forge --override-channels pandoc weasyprint
 #
 # Usage: tools/md2pdf.sh input.md [output.pdf]
 #        tools/md2pdf.sh docs/NewInMS2.md

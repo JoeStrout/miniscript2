@@ -6479,6 +6479,78 @@ print x.pull; print x
 1
 [2, 3]
 ================================
+==== On a map, `pull` removes and returns the first-inserted key, and `pop` the
+==== last-inserted, like the front and back of a list.
+m = {"b": 1, "a": 2, "c": 3, "d": 4}
+print m.pull; print m
+print m.pop; print m
+// assigning to an existing key does not move it; re-adding a removed one does
+m.a = 20; m.b = 10
+print m
+print m.pop; print m.pull; print m.pop; print m.pop
+print m
+--------------------------------
+b
+{"a": 2, "c": 3, "d": 4}
+d
+{"a": 2, "c": 3}
+{"a": 20, "c": 3, "b": 10}
+b
+a
+c
+null
+{}
+================================
+==== Map `pull` and `pop` skip past entries removed at either end, and can
+==== drain a big map from both ends.
+m = {}
+for i in range(1, 100); m[i] = i; end for
+for i in range(1, 10); m.remove i; end for
+for i in range(91, 100); m.remove i; end for
+print m.pull; print m.pop
+total = 2
+while m
+	if m.pop - m.pull != 77 - (total - 2) then print "wrong keys at " + total
+	total = total + 2
+end while
+print total; print m.pull; print m.pop
+m.x = 1; m.y = 2
+print m.pop; print m.pull
+--------------------------------
+11
+90
+80
+null
+null
+y
+x
+================================
+==== Map `pull` and `pop` on `locals`, including keys not held in registers
+f = function
+	a = 1; b = 2; c = 3
+	print locals.pop; print locals.pull
+	locals["z"] = 26
+	print locals.pop; print locals.pop; print locals.len
+end function
+f
+--------------------------------
+c
+a
+z
+b
+0
+================================
+==== Map `pull` and `pop` on `globals`
+aa = 1; bb = 2; cc = 3
+print globals.pop; print globals.pull
+print globals.hasIndex("aa"); print bb; print globals.hasIndex("cc")
+--------------------------------
+cc
+aa
+0
+2
+0
+================================
 x = [1, 2, 3]; print x.len
 --------------------------------
 3

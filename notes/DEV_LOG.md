@@ -1185,3 +1185,17 @@ moved to the point where the answer is known.
 ## Aug 08, 2026
 
 Fixed an issue today with handling of null bytes (i.e. `char(0)`) in string operations.  It was actually several related issues, and affected only the C++ side.  Added integration tests to catch any regressions there in the future.
+
+
+## Dec 31, 2026
+
+Releasing version 2.0.1 today (version 2.0.0 was released on Oct 23).  For future reference, here's the release procedure:
+
+1. Bump the version numbers in the code and in docs/CommandLine.md.
+2. Check over CommandLine.md and the manual for any other updates that may be needed, then regenerate the PDFs (using tools/md2pdf, and export from Pages).
+3. Write a release notes file for just this release (somewhere outside the repo).
+4. Commit and push.
+5. Run `tools/build.sh dist all`.
+6. Run `tools/push_release final --notes-file FILE` (with path to actual file).
+
+(The version number of a final release comes from the code itself.)

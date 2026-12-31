@@ -52,7 +52,7 @@ abort = function(errMsg)
 	end for
 	errDisplay.print "(To clear this display, enter: qa.clear)"
 	if not globals.hasIndex("qa") then globals.qa = outer
-	exit
+	exit 1
 end function
 
 // assert: abort if the given condition is not true.

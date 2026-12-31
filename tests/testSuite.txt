@@ -8848,6 +8848,278 @@ file.delete path
 [4094, 0, 2]
 [4095, 4094, 1]
 ================================
+==== file.writeLines: returns null on success, and converts items to strings
+==== (issue #56)
+================================
+path = "_writeLinesTest.tmp"
+print file.writeLines(path, ["one", 2, null, [3, 4]])
+print file.readLines(path)
+print file.writeLines(path, 42)
+print file.readLines(path)
+print file.writeLines(path, [])
+print file.info(path).size
+print file.writeLines("/no/such/dir/x", ["a"]) isa error
+file.delete path
+--------------------------------
+null
+["one", "2", "null", "[3, 4]"]
+null
+["42"]
+null
+0
+1
+================================
+==== file.copy and file.move: onto itself does nothing (issue #57); onto a
+==== directory goes inside it (issue #60)
+================================
+a = "_copyTest.tmp"; d = "_copyTestDir.tmp"
+file.writeLines a, ["precious"]
+print file.copy(a, a)
+print file.copy(a, "./" + a)
+print file.move(a, a)
+print file.readLines(a)
+file.makedir d
+print file.copy(a, d)
+print file.children(d)
+file.writeLines a, ["newer"]
+print file.copy(a, d + "/")
+print file.readLines(file.child(d, a))
+print file.move(a, d)
+print file.exists(a)
+print file.copy(file.child(d, a), d)
+print file.move(file.child(d, a), d)
+print file.readLines(file.child(d, a))
+// directories can be moved into others (but not copied)
+file.makedir "_sub.tmp"
+file.writeLines a, ["safe"]
+print file.copy("_sub.tmp", a) isa error
+print file.readLines(a)
+print file.move("_sub.tmp/", d)
+print file.exists(d + "/_sub.tmp")
+print file.move(d, d)
+print file.copy("_noSuchFile.tmp", "_noSuchFile.tmp") isa error
+print file.copy("_noSuchFile.tmp", d) isa error
+file.delete a
+file.delete d + "/_sub.tmp"
+file.delete file.child(d, a)
+file.delete d
+--------------------------------
+null
+null
+null
+["precious"]
+null
+["_copyTest.tmp"]
+null
+["newer"]
+null
+0
+null
+null
+["newer"]
+1
+["safe"]
+null
+1
+null
+1
+1
+================================
+==== file: null arguments use a default if there is a sensible one, and are
+==== otherwise an error (issues #59, #60)
+================================
+print file.children(null) == file.children
+print file.info(null).path == file.info(file.curdir).path
+print file.info.path == file.info("").path
+print file.exists(null)
+print file.name(null)
+print file.parent(null)
+print file.child(null, "x")
+print file.child("x", null)
+errs = [file.setdir(null), file.makedir(null), file.delete(null)]
+errs += [file.copy(null, "x"), file.copy("x", null)]
+errs += [file.move(null, "x"), file.move("x", null)]
+errs += [file.readLines(null), file.loadRaw(null), file.open(null)]
+errs += [file.writeLines(null, []), file.writeLines("_x.tmp", null)]
+errs += [file.saveRaw(null, new RawData), file.saveRaw("_x.tmp", null)]
+for e in errs
+	if not e isa error then print "not an error: " + e
+end for
+print file.exists("null") + file.exists("_x.tmp")
+--------------------------------
+1
+1
+1
+0
+error: Type error: string required, but got null
+error: Type error: string required, but got null
+error: Type error: string required, but got null
+error: Type error: string required, but got null
+0
+================================
+==== RawData: an invalid size is an error, and leaves the data alone (issues
+==== #60, #61)
+================================
+r = new RawData
+r.resize 4
+r.setByte 3, 42
+print r.resize(-1)
+print r.resize("5")
+print r.resize(null)
+print r.resize(1E10)
+print r.len + " " + r.byte(3)
+print r.resize(5)
+print r.len + " " + r.byte(3)
+r.len = 6
+print r.len
+r.resize 0
+print r.len
+r.resize
+print r.len
+--------------------------------
+error: size must be >= 0
+error: Type error: number required, but got string
+error: Type error: number required, but got null
+error: size is too large
+4 42
+null
+5 42
+6
+0
+32
+================================
+==== RawData: assigning a negative len is an error (issue #61)
+================================
+r = new RawData
+r.len = 4
+r.len = -1
+print "not reached"
+--------------------------------
+Runtime Error: Uncaught size must be >= 0 [line 3]
+================================
+==== RawData: assigning a non-numeric len is an error (issue #60)
+================================
+r = new RawData
+r.len = "5"
+print "not reached"
+--------------------------------
+Runtime Error: Uncaught Type error: number required, but got string [line 2]
+================================
+==== file.saveRaw: an empty buffer writes an empty file (issue #60)
+================================
+path = "_saveRawTest.tmp"
+file.writeLines path, ["old"]
+r = new RawData
+r.resize 0
+print file.saveRaw(path, r)
+print file.info(path).size
+r = file.loadRaw(path)
+print r.len
+print file.saveRaw(path, r)
+print file.saveRaw(path, new RawData)
+print file.info(path).size
+print file.saveRaw(path, {}) isa error
+f = file.open(path)
+print file.saveRaw(path, f) isa error
+f.close
+file.delete path
+--------------------------------
+null
+0
+0
+null
+null
+0
+1
+1
+================================
+==== file.open: each mode, and an error for any other (issue #60)
+================================
+path = "_openTest.tmp"
+for mode in ["rb", "R", "zz", 5]
+	print file.open(path, mode)
+end for
+print file.exists(path)
+print file.open(path, "r") isa error
+for mode in ["r+", "rw+", "a", "a+", "w", "w+"]
+	f = file.open(path, mode)
+	print mode + ": " + f.position + " " + f.write("ab") + " " + f.position
+	f.position = 0
+	print f.read(1)
+	print f.readLine
+	f.write "cd"
+	f.close
+	print file.readLines(path)
+end for
+f = file.open(path, null)
+print f.read(null)
+f.close
+f = file.open(path, "r")
+print f.write("xyz")
+print f.read
+f.close
+file.delete path
+--------------------------------
+error: File error: open: invalid file mode: rb
+error: File error: open: invalid file mode: R
+error: File error: open: invalid file mode: zz
+error: File error: open: invalid file mode: 5
+0
+1
+r+: 0 2 2
+a
+b
+["abcd"]
+rw+: 0 2 2
+a
+bcd
+["abcdcd"]
+a: 6 2 8
+null
+null
+["abcdcdabcd"]
+a+: 10 2 12
+a
+bcdcdabcdab
+["abcdcdabcdabcd"]
+w: 0 2 2
+null
+null
+["cd"]
+w+: 0 2 2
+a
+b
+["abcd"]
+abcd
+0
+abcd
+================================
+==== FileHandle.readLine: LF, CR, and CRLF all end a line (issue #60)
+================================
+CR = char(13); LF = char(10)
+path = "_readLineTest.tmp"
+f = file.open(path, "w")
+f.write "a" + CR + "b" + CR + LF + "c" + LF + LF + "d" + CR + CR + LF + "é" + CR
+f.close
+f = file.open(path, "r")
+lines = []
+while not f.atEnd
+	lines.push f.readLine
+end while
+print lines
+print lines == file.readLines(path)
+print f.readLine
+f.position = 0
+f.readLine
+print f.position + " " + f.read(1)
+f.close
+file.delete path
+--------------------------------
+["a", "b", "c", "", "d", "", "é"]
+1
+null
+2 b
+================================
 ==== END OF TESTS
 ================================================================================
 

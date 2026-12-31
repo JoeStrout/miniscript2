@@ -160,6 +160,10 @@ class ShellIntrinsics {
 	// Allocate new buffer of `newSize` bytes, copy old data, update self._handle.
 	private: static void ResizeRawBuf(Value self, Int32 newSize);
 
+	// Resize a RawData to the size given by a script (via `resize` or `len=`),
+	// returning null, or an error value if that is not a valid size.
+	private: static Value ResizeRawData(Value self, Value newSize);
+
 	// Create a new RawData instance map backed by `handleVal`.
 	private: static Value NewRawDataInstance(Value handleVal);
 
@@ -188,14 +192,21 @@ class ShellIntrinsics {
 
 	// ── FileHandle helpers ────────────────────────────────────────────────────
 
+	// Return true if `mode` is one that MakeFileHandle supports.
+	private: static Boolean IsValidFileMode(String mode);
+
 	// Open a file and return a GCHandle value wrapping the native file handle.
-	// Returns Value.Null on failure.
+	// Returns Value.Null on failure.  The mode must be a valid one.  Note that
+	// "r+" (like its synonym "rw+") creates the file if needed, unlike in C.
 	private: static Value MakeFileHandle(String path, String mode);
 
 	// Close the file and mark the handle as closed (set Stream/f to null).
 	private: static void CloseFileHandle(Value handleVal);
 
 	private: static Boolean IsFileHandleOpen(Value handleVal);
+
+	// Return true if the file is open in a mode that allows reading.
+	private: static Boolean IsFileReadable(Value handleVal);
 
 	private: static Int32 WriteToFile(Value handleVal, String data);
 
@@ -209,7 +220,8 @@ class ShellIntrinsics {
 	// remaining continuation bytes.
 	private: static String ReadFromFile(Value handleVal, Int32 charCount);
 
-	// Read the next line (stripped of trailing \n/\r\n). Returns Value.Null at EOF.
+	// Read the next line, stripped of its line break (LF, CR, or CRLF, as in
+	// FsReadLines).  Returns Value.Null at EOF, or if the file is not readable.
 	private: static Value ReadLineFromFile(Value handleVal);
 
 	private: static Int32 GetFilePosition(Value handleVal);
@@ -239,6 +251,18 @@ class ShellIntrinsics {
 
 	private: static Boolean FsMakeDir(String path);
 
+	private: static Boolean FsIsDir(String path);
+
+	// Return true if both paths lead to the same existing file or directory.
+	// (C++ on Windows compares only the paths, so it misses some cases such as
+	// hard links; but there, the system refuses to copy a file onto itself, so
+	// that is an error rather than a loss of data.)
+	private: static Boolean FsSameFile(String pathA, String pathB);
+
+	// Find where a move or copy of oldPath to newPath should actually go: if
+	// newPath is an existing directory, that is inside it, under the original name.
+	private: static String FsDestPath(String oldPath, String newPath);
+
 	private: static Boolean FsMove(String oldPath, String newPath);
 
 	private: static Boolean FsCopy(String oldPath, String newPath);
@@ -247,6 +271,8 @@ class ShellIntrinsics {
 
 	private: static Value FsReadLines(String path);
 
+	// Write each item of a list (or a single non-list value) as a line of text,
+	// converting to strings as needed.  Returns null on success, else an error.
 	private: static Value FsWriteLines(String path, Value lines);
 
 	private: static Value FsLoadRaw(String path);
@@ -268,6 +294,12 @@ class ShellIntrinsics {
 	private: static Value GetFileModuleMap();
 
 	private: static Value BuildFileModuleMap();
+
+	// The result of a file function given null for a path it can't do without.
+	private: static IntrinsicResult NullPathError();
+
+	// Convert an optional argument to a string, where null means it was omitted ("").
+	private: static String OptionalString(Value path);
 
 	// ── File module init ──────────────────────────────────────────────────────
 

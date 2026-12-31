@@ -775,6 +775,13 @@ numToStr = function(n, precision=null)
 	return "-" * negative + digits.pull + "." + digits.join("")
 end function
 
+emod = function(num, denom)
+	"Euclidean mod, like % but guarantees 0 <= result < denom."
+	result = num % denom
+	if result < 0 then result += abs(denom)
+	return result
+end function
+
 runUnitTests = function
 	"Run unit tests on this module, printing any failures."
 	print "Unit testing: mathUtil"
@@ -911,6 +918,16 @@ runUnitTests = function
 	assertEqual round(ball.x, 6), 99.9, "bounceOffPoly"
 	assertEqual round(ball.vx, 6), -10, "bounceOffPoly"
 	assertEqual round(ball.vy, 6), 0, "bounceOffPoly"
+	
+	// Compare regular mod (%) to emod.
+	assertEqual 7 % 3, 1, "7 % 3"
+	assertEqual emod(7, 3), 1, "emod(7, 3)"
+	assertEqual -7 % 3, -1, "-7 % 3"
+	assertEqual emod(-7, 3), 2, "emod(-7, 3)"
+	assertEqual 7 % -3, 1, "7 % -3"
+	assertEqual emod(7, -3), 1, "emod(7, -3)"
+	assertEqual -7 % -3, -1, "-7 % -3"
+	assertEqual emod(-7, 3), 2, "emod(-7, -3)"
 	
 	if errorCount == 0 then
 		print "All tests passed.  Woot!"

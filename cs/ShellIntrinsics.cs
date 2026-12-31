@@ -45,6 +45,7 @@ using System.Collections.Generic;
         #define chdir _chdir
     #endif
     #define PATHSEP "\\"
+    #define GETC(f) getc(f)
 #else
     #include <sys/wait.h>
     #include <signal.h>
@@ -61,6 +62,8 @@ using System.Collections.Generic;
     //  sys/sendfile.h was included here previously but sendfile() is never
     //  called, and that header is absent on Emscripten/macOS.)
     #define PATHSEP "/"
+    // Each FILE* is used by only one thread, so skip the per-character locking.
+    #define GETC(f) getc_unlocked(f)
 	extern "C" {
 		extern char **environ;
 	}
@@ -127,14 +130,21 @@ public static class ShellIntrinsics {
 
 	// Platform-specific wrapper types for FileHandle and RawData.
 	//*** BEGIN CS_ONLY ***
-	private class CsFileHandle { public System.IO.FileStream Stream; }
+	private class CsFileHandle {
+		public System.IO.FileStream Stream;
+		public Boolean Appending;	// true if every write goes to the end of the file
+	}
 	private class CsRawBuf {
 		public byte[] Bytes;
 		public Int32 Length { get { return Bytes != null ? Bytes.Length : 0; } }
 	}
 	//*** END CS_ONLY ***
 	/*** BEGIN CPP_ONLY ***
-	struct CppFileHandle { FILE* f; };
+	struct CppFileHandle {
+		FILE* f;
+		bool readable;		// false if opened in a write-only mode
+		bool appending;		// true if every write goes to the end of the file
+	};
 	struct CppRawBuf    { uint8_t* bytes; int length; };
 	*** END CPP_ONLY ***/
 
@@ -747,6 +757,17 @@ public static class ShellIntrinsics {
 		self.MapSet("_handle", newHandle);
 	}
 
+	// Resize a RawData to the size given by a script (via `resize` or `len=`),
+	// returning null, or an error value if that is not a valid size.
+	private static Value ResizeRawData(Value self, Value newSize) {
+		if (!newSize.IsNumber()) return ErrorTypes.TypeError("number", newSize);
+		Double size = newSize.DoubleValue();
+		if (!(size >= 0)) return ErrorTypes.RuntimeError("size must be >= 0");	// (catches NaN too)
+		if (size > 2147483647.0) return ErrorTypes.RuntimeError("size is too large");
+		ResizeRawBuf(self, (Int32)size);
+		return Value.Null;
+	}
+
 	// Create a new RawData instance map backed by `handleVal`.
 	private static Value NewRawDataInstance(Value handleVal) {
 		Value instance = Value.make_map(4);
@@ -1019,41 +1040,46 @@ public static class ShellIntrinsics {
 
 	// ── FileHandle helpers ────────────────────────────────────────────────────
 
+	// Return true if `mode` is one that MakeFileHandle supports.
+	private static Boolean IsValidFileMode(String mode) {
+		return mode == "r" || mode == "r+" || mode == "rw+"
+			|| mode == "w" || mode == "w+" || mode == "a" || mode == "a+";
+	}
+
 	// Open a file and return a GCHandle value wrapping the native file handle.
-	// Returns Value.Null on failure.
+	// Returns Value.Null on failure.  The mode must be a valid one.  Note that
+	// "r+" (like its synonym "rw+") creates the file if needed, unlike in C.
 	private static Value MakeFileHandle(String path, String mode) {
 		//*** BEGIN CS_ONLY ***
-		System.IO.FileStream stream = null;
-		try {
-			if (mode == "r") {
-				stream = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read);
-			} else if (mode == "w") {
-				stream = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write);
-			} else if (mode == "a") {
-				stream = new System.IO.FileStream(path, System.IO.FileMode.Append, System.IO.FileAccess.Write);
-			} else {
-				stream = new System.IO.FileStream(path, System.IO.FileMode.OpenOrCreate, System.IO.FileAccess.ReadWrite);
-			}
-		} catch (Exception) { return Value.Null; }
+		System.IO.FileMode fileMode = System.IO.FileMode.OpenOrCreate;
+		if (mode == "r") fileMode = System.IO.FileMode.Open;
+		else if (mode == "w" || mode == "w+") fileMode = System.IO.FileMode.Create;
+		System.IO.FileAccess access = System.IO.FileAccess.ReadWrite;
+		if (mode == "r") access = System.IO.FileAccess.Read;
+		else if (mode == "w" || mode == "a") access = System.IO.FileAccess.Write;
 		CsFileHandle wrapper = new CsFileHandle();
-		wrapper.Stream = stream;
+		wrapper.Appending = (mode == "a" || mode == "a+");
+		try {
+			wrapper.Stream = new System.IO.FileStream(path, fileMode, access);
+			if (wrapper.Appending && wrapper.Stream.CanSeek) wrapper.Stream.Seek(0, System.IO.SeekOrigin.End);
+		} catch (Exception) { return Value.Null; }
 		return GCManager.NewHandle(wrapper, FileHandleFinalizer);
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
 		FILE* f = nullptr;
-		if (mode == "r") {
-			f = fopen(path.c_str(), "r");
-		} else if (mode == "w") {
-			f = fopen(path.c_str(), "w");
-		} else if (mode == "a") {
-			f = fopen(path.c_str(), "a");
-		} else {
+		if (mode == "r+" || mode == "rw+") {
 			f = fopen(path.c_str(), "r+");
 			if (!f) f = fopen(path.c_str(), "w+");
+		} else {
+			f = fopen(path.c_str(), mode.c_str());
 		}
 		if (!f) return Value::null;
 		CppFileHandle* wrapper = new CppFileHandle();
 		wrapper->f = f;
+		wrapper->readable = !(mode == "w" || mode == "a");
+		wrapper->appending = (mode == "a" || mode == "a+");
+		// Where an appending file starts out reading varies by platform.
+		if (wrapper->appending) fseek(f, 0, SEEK_END);
 		return GCManager::NewHandle(wrapper, FileHandleFinalizer);
 		*** END CPP_ONLY ***/
 	}
@@ -1086,11 +1112,23 @@ public static class ShellIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
+	// Return true if the file is open in a mode that allows reading.
+	private static Boolean IsFileReadable(Value handleVal) {
+		if (!IsFileHandleOpen(handleVal)) return false;
+		//*** BEGIN CS_ONLY ***
+		return GetCsFileHandle(handleVal).Stream.CanRead;
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		return ((CppFileHandle*)GCManager::GetHandle(handleVal).UserData)->readable;
+		*** END CPP_ONLY ***/
+	}
+
 	private static Int32 WriteToFile(Value handleVal, String data) {
 		if (!handleVal.IsHandle()) return 0;
 		//*** BEGIN CS_ONLY ***
 		CsFileHandle h = GetCsFileHandle(handleVal);
-		if (h == null || h.Stream == null) return 0;
+		if (h == null || h.Stream == null || !h.Stream.CanWrite) return 0;
+		if (h.Appending && h.Stream.CanSeek) h.Stream.Seek(0, System.IO.SeekOrigin.End);
 		byte[] bytes = System.Text.Encoding.UTF8.GetBytes(data);
 		h.Stream.Write(bytes, 0, bytes.Length);
 		return bytes.Length;
@@ -1098,6 +1136,9 @@ public static class ShellIntrinsics {
 		/*** BEGIN CPP_ONLY ***
 		CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
 		if (!h || !h->f) return 0;
+		// C requires a seek when switching from reading to writing.  In "a+" mode
+		// writes always go to the end, so go there explicitly.
+		if (h->appending && h->readable) fseek(h->f, 0, SEEK_END);
 		return (Int32)fwrite(data.c_str(), 1, data.LengthB(), h->f);	// byte count, to match C# UTF-8 encoding
 		*** END CPP_ONLY ***/
 	}
@@ -1211,41 +1252,46 @@ public static class ShellIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
-	// Read the next line (stripped of trailing \n/\r\n). Returns Value.Null at EOF.
+	// Read the next line, stripped of its line break (LF, CR, or CRLF, as in
+	// FsReadLines).  Returns Value.Null at EOF, or if the file is not readable.
 	private static Value ReadLineFromFile(Value handleVal) {
-		if (!handleVal.IsHandle()) return Value.Null;
+		if (!IsFileReadable(handleVal)) return Value.Null;
 		//*** BEGIN CS_ONLY ***
 		CsFileHandle h = GetCsFileHandle(handleVal);
-		if (h == null || h.Stream == null) return Value.Null;
 		var lineBytes = new System.Collections.Generic.List<byte>();
 		Int32 b;
 		Boolean anyRead = false;
 		while ((b = h.Stream.ReadByte()) != -1) {
 			anyRead = true;
 			if (b == '\n') break;
+			if (b == '\r') {
+				// Swallow the rest of a CRLF; put back anything else.
+				Int32 next = h.Stream.ReadByte();
+				if (next != -1 && next != '\n') h.Stream.Seek(-1, System.IO.SeekOrigin.Current);
+				break;
+			}
 			lineBytes.Add((byte)b);
 		}
 		if (!anyRead) return Value.Null;
-		if (lineBytes.Count > 0 && lineBytes[lineBytes.Count - 1] == '\r') lineBytes.RemoveAt(lineBytes.Count - 1);
 		return Value.make_string(System.Text.Encoding.UTF8.GetString(lineBytes.ToArray()));
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
-		CppFileHandle* h = (CppFileHandle*)GCManager::GetHandle(handleVal).UserData;
-		if (!h || !h->f) return Value::null;
-		// fgets stops at a line break or a full buffer, so keep reading
-		// chunks until we see the '\n' (or hit EOF); lines can be any length.
+		FILE* f = ((CppFileHandle*)GCManager::GetHandle(handleVal).UserData)->f;
 		std::string line;
-		char buf[4096];
-		bool anyRead = false, gotNewline = false;
-		while (fgets(buf, sizeof(buf), h->f)) {
+		bool anyRead = false;
+		int c;
+		while ((c = GETC(f)) != EOF) {
 			anyRead = true;
-			size_t len = strlen(buf);
-			if (len > 0 && buf[len-1] == '\n') { len--; gotNewline = true; }
-			line.append(buf, len);
-			if (gotNewline) break;
+			if (c == '\n') break;
+			if (c == '\r') {
+				// Swallow the rest of a CRLF; put back anything else.
+				int next = GETC(f);
+				if (next != EOF && next != '\n') ungetc(next, f);
+				break;
+			}
+			line.push_back((char)c);
 		}
 		if (!anyRead) return Value::null;
-		if (!line.empty() && line.back() == '\r') line.pop_back();
 		UTF8Sanitize(line);
 		return Value::make_string(String(line.data(), line.size()));
 		*** END CPP_ONLY ***/
@@ -1489,9 +1535,96 @@ public static class ShellIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
-	private static Boolean FsMove(String oldPath, String newPath) {
+	private static Boolean FsIsDir(String path) {
+		//*** BEGIN CS_ONLY ***
+		return System.IO.Directory.Exists(path);
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		#ifdef _WIN32
+			DWORD attr = GetFileAttributes(path.c_str());
+			return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY);
+		#else
+			struct stat stats;
+			return stat(path.c_str(), &stats) == 0 && S_ISDIR(stats.st_mode);
+		#endif
+		*** END CPP_ONLY ***/
+	}
+
+	//*** BEGIN CS_ONLY ***
+	// Return true if two paths lead to the same existing file, even by way of
+	// hard links or linked directories.  .NET has no direct way to ask this, so
+	// see whether locking one file prevents opening the other.
+	private static Boolean CsSharesLock(String pathA, String pathB) {
+		if (new System.IO.FileInfo(pathA).Length != new System.IO.FileInfo(pathB).Length) return false;
+		Boolean blocked = false;
+		using (new System.IO.FileStream(pathA, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None)) {
+			try { using (System.IO.File.OpenRead(pathB)) {} }
+			catch (System.IO.IOException) { blocked = true; }
+		}
+		if (!blocked) return false;
+		// Be sure it was our lock that prevented it, and not someone else's.
+		// (If we still can't open it, this throws, and our caller handles that.)
+		using (System.IO.File.OpenRead(pathB)) {}
+		return true;
+	}
+	//*** END CS_ONLY ***
+
+	// Return true if both paths lead to the same existing file or directory.
+	// (C++ on Windows compares only the paths, so it misses some cases such as
+	// hard links; but there, the system refuses to copy a file onto itself, so
+	// that is an error rather than a loss of data.)
+	private static Boolean FsSameFile(String pathA, String pathB) {
+		if (!FsExists(pathA) || !FsExists(pathB)) return false;
 		//*** BEGIN CS_ONLY ***
 		try {
+			System.IO.FileSystemInfo a = new System.IO.FileInfo(pathA);
+			System.IO.FileSystemInfo b = new System.IO.FileInfo(pathB);
+			a = a.ResolveLinkTarget(true) ?? a;
+			b = b.ResolveLinkTarget(true) ?? b;
+			String fullA = System.IO.Path.TrimEndingDirectorySeparator(a.FullName);
+			String fullB = System.IO.Path.TrimEndingDirectorySeparator(b.FullName);
+			if (fullA == fullB) return true;
+			if (System.IO.File.Exists(fullA) && System.IO.File.Exists(fullB)) return CsSharesLock(fullA, fullB);
+			if (!fullA.Equals(fullB, StringComparison.OrdinalIgnoreCase)) return false;
+			// They differ only by case.  Both exist; so if the directory does not
+			// list both, then this disk ignores case, and they are the same.
+			String dir = System.IO.Path.GetDirectoryName(fullA);
+			if (dir == null || dir != System.IO.Path.GetDirectoryName(fullB)) return false;
+			String[] entries = System.IO.Directory.GetFileSystemEntries(dir);
+			return Array.IndexOf(entries, fullA) < 0 || Array.IndexOf(entries, fullB) < 0;
+		} catch (Exception) { return false; }
+		//*** END CS_ONLY ***
+		/*** BEGIN CPP_ONLY ***
+		#ifdef _WIN32
+			char fullA[4096], fullB[4096];
+			if (!_fullpath(fullA, pathA.c_str(), sizeof(fullA))) return false;
+			if (!_fullpath(fullB, pathB.c_str(), sizeof(fullB))) return false;
+			return _stricmp(fullA, fullB) == 0;
+		#else
+			struct stat a, b;
+			return stat(pathA.c_str(), &a) == 0 && stat(pathB.c_str(), &b) == 0
+				&& a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+		#endif
+		*** END CPP_ONLY ***/
+	}
+
+	// Find where a move or copy of oldPath to newPath should actually go: if
+	// newPath is an existing directory, that is inside it, under the original name.
+	private static String FsDestPath(String oldPath, String newPath) {
+		if (!FsIsDir(newPath) || FsSameFile(oldPath, newPath)) return newPath;
+		// Drop any trailing separators, which would make the name empty.
+		String source = oldPath;
+		while (source.EndsWith("/") || source.EndsWith("\\")) source = source.Substring(0, source.Length - 1);
+		return FsChild(newPath, FsBasename(source));
+	}
+
+	private static Boolean FsMove(String oldPath, String newPath) {
+		newPath = FsDestPath(oldPath, newPath);
+		//*** BEGIN CS_ONLY ***
+		try {
+			// Moving something to exactly where it is does nothing.  (But don't use
+			// FsSameFile here: replacing a link's target with the link is a real move.)
+			if (FsExists(oldPath) && System.IO.Path.GetFullPath(oldPath) == System.IO.Path.GetFullPath(newPath)) return true;
 			if (System.IO.Directory.Exists(oldPath)) System.IO.Directory.Move(oldPath, newPath);
 			else System.IO.File.Move(oldPath, newPath, true);
 			return true;
@@ -1503,6 +1636,11 @@ public static class ShellIntrinsics {
 	}
 
 	private static Boolean FsCopy(String oldPath, String newPath) {
+		if (FsIsDir(oldPath)) return false;		// we copy only files
+		newPath = FsDestPath(oldPath, newPath);
+		// Copying a file onto itself does nothing.  (Opening it for output, as
+		// below, would empty it before we could read it.)
+		if (FsSameFile(oldPath, newPath)) return true;
 		//*** BEGIN CS_ONLY ***
 		try { System.IO.File.Copy(oldPath, newPath, true); return true; }
 		catch (Exception) { return false; }
@@ -1588,36 +1726,35 @@ public static class ShellIntrinsics {
 		*** END CPP_ONLY ***/
 	}
 
+	// Write each item of a list (or a single non-list value) as a line of text,
+	// converting to strings as needed.  Returns null on success, else an error.
 	private static Value FsWriteLines(String path, Value lines) {
 		//*** BEGIN CS_ONLY ***
 		try {
 			System.Collections.Generic.List<String> lineList = new System.Collections.Generic.List<String>();
 			if (lines.IsList()) {
 				Int32 count = lines.ListCount();
-				for (Int32 i = 0; i < count; i++) lineList.Add(lines.ListGet(i).AsCString());
+				for (Int32 i = 0; i < count; i++) lineList.Add(lines.ListGet(i).ToString(null));
 			} else {
-				lineList.Add(lines.AsCString());
+				lineList.Add(lines.ToString(null));
 			}
-			System.IO.File.WriteAllLines(path, lineList, System.Text.Encoding.UTF8);
-			return new Value((Double)lineList.Count);
+			System.IO.File.WriteAllLines(path, lineList);	// (UTF-8, with no byte-order mark)
+			return Value.Null;
 		} catch (Exception ex) { return ErrorTypes.FileError("writeLines: " + ex.Message); }
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
 		FILE* f = fopen(path.c_str(), "w");
 		if (!f) return ErrorTypes::FileError("writeLines: cannot open: " + path);
-		Int32 count = 0;
-		if (lines.IsList()) {
-			Int32 n = lines.ListCount();
-			for (Int32 i = 0; i < n; i++) {
-				String s = lines.ListGet(i).AsCString();
-				fputs(s.c_str(), f); fputc('\n', f); count++;
-			}
-		} else {
-			String s = lines.AsCString();
-			fputs(s.c_str(), f); fputc('\n', f); count = 1;
+		Int32 count = lines.IsList() ? lines.ListCount() : 1;
+		for (Int32 i = 0; i < count; i++) {
+			String s = (lines.IsList() ? lines.ListGet(i) : lines).ToString();
+			fwrite(s.c_str(), 1, s.LengthB(), f);
+			fputc('\n', f);
 		}
-		fclose(f);
-		return Value((Double)count);
+		bool ok = !ferror(f);
+		if (fclose(f) != 0) ok = false;
+		if (!ok) return ErrorTypes::FileError("writeLines: write error: " + path);
+		return Value::null;
 		*** END CPP_ONLY ***/
 	}
 
@@ -1650,23 +1787,24 @@ public static class ShellIntrinsics {
 	private static Value FsSaveRaw(String path, Value rawDataMap) {
 		Value handleVal = Value.Null;
 		rawDataMap.TryGet(Value.make_string("_handle"), out handleVal);
-		if (!handleVal.IsHandle()) return ErrorTypes.FileError("saveRaw: data is not a RawData object"); // CPP: if (!handleVal.IsHandle()) return ErrorTypes::FileError("saveRaw: data is not a RawData object");
+		// A RawData with no buffer yet (a bare `new RawData`) has no _handle;
+		// like `len`, treat it as holding 0 bytes.
+		Int32 len = GetRawBufLen(handleVal);
+		if (len < 0 && handleVal.IsNull() && IsRawData(rawDataMap)) len = 0;
+		if (len < 0) return ErrorTypes.FileError("saveRaw: data is not a RawData object");
 		//*** BEGIN CS_ONLY ***
-		CsRawBuf buf = GetCsRawBuf(handleVal);
-		if (buf == null || buf.Bytes == null) return ErrorTypes.FileError("saveRaw: RawData has no buffer");
 		try {
-			System.IO.File.WriteAllBytes(path, buf.Bytes);
+			System.IO.File.WriteAllBytes(path, len > 0 ? GetCsRawBuf(handleVal).Bytes : new byte[0]);
 			return Value.Null;
 		} catch (Exception ex) { return ErrorTypes.FileError("saveRaw: " + ex.Message); }
 		//*** END CS_ONLY ***
 		/*** BEGIN CPP_ONLY ***
-		CppRawBuf* buf = (CppRawBuf*)GCManager::GetHandle(handleVal).UserData;
-		if (!buf || !buf->bytes) return ErrorTypes::FileError("saveRaw: RawData has no buffer");
 		FILE* f = fopen(path.c_str(), "wb");
 		if (!f) return ErrorTypes::FileError("saveRaw: cannot open for writing: " + path);
-		size_t written = fwrite(buf->bytes, 1, buf->length, f);
+		size_t written = 0;
+		if (len > 0) written = fwrite(((CppRawBuf*)GCManager::GetHandle(handleVal).UserData)->bytes, 1, len, f);
 		fclose(f);
-		if ((int)written != buf->length) return ErrorTypes::FileError("saveRaw: write error");
+		if ((int)written != len) return ErrorTypes::FileError("saveRaw: write error");
 		return Value::null;
 		*** END CPP_ONLY ***/
 	}
@@ -1710,6 +1848,17 @@ public static class ShellIntrinsics {
 		return map;
 	}
 
+	// The result of a file function given null for a path it can't do without.
+	private static IntrinsicResult NullPathError() {
+		return new IntrinsicResult(ErrorTypes.TypeError("string", Value.Null));
+	}
+
+	// Convert an optional argument to a string, where null means it was omitted ("").
+	private static String OptionalString(Value path) {
+		if (path.IsNull()) return "";
+		return path.ToString(null);
+	}
+
 	// ── File module init ──────────────────────────────────────────────────────
 
 	// Register file/FileHandle/RawData intrinsics with internal names.
@@ -1744,11 +1893,7 @@ public static class ShellIntrinsics {
 		f.AddParam("self", Value.Null);
 		f.AddParam("bytes", new Value(32.0));
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			Value self = ctx.GetArg(0);
-			Int32 newSize = (Int32)ctx.GetArg(1).DoubleValue();
-			if (newSize < 0) newSize = 0;
-			ResizeRawBuf(self, newSize);
-			return IntrinsicResult.Null;
+			return new IntrinsicResult(ResizeRawData(ctx.GetArg(0), ctx.GetArg(1)));
 		};
 		_rdKeys.Add("resize");
 
@@ -1761,11 +1906,7 @@ public static class ShellIntrinsics {
 		f.AddParam("self", Value.Null);
 		f.AddParam("value", Value.zero);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			Value self = ctx.GetArg(0);
-			Int32 newSize = (Int32)ctx.GetArg(1).DoubleValue();
-			if (newSize < 0) newSize = 0;
-			ResizeRawBuf(self, newSize);
-			return IntrinsicResult.Null;
+			return new IntrinsicResult(ResizeRawData(ctx.GetArg(0), ctx.GetArg(1)));
 		};
 		_rdKeys.Add("len=");
 
@@ -2247,7 +2388,7 @@ public static class ShellIntrinsics {
 		_fhKeys.Add("writeLine");
 
 		f = Intrinsic.Create("");
-		f.SetNote("Read up to codePointCount characters as a string, or the rest of the file if -1.");
+		f.SetNote("Read up to codePointCount characters as a string, or the rest of the file if -1.  Returns null if the file is write-only.");
 		f.AffectsState = true;
 		f.AddParam("self", Value.Null);
 		f.AddParam("codePointCount", new Value(-1.0));
@@ -2256,7 +2397,10 @@ public static class ShellIntrinsics {
 			Value hv = Value.Null;
 			self.TryGet(Value.make_string("_handle"), out hv);
 			if (!IsFileHandleOpen(hv)) return new IntrinsicResult(ErrorTypes.FileError("file is not open"));
-			return new IntrinsicResult(Value.make_string(ReadFromFile(hv, (Int32)ctx.GetArg(1).DoubleValue())));
+			if (!IsFileReadable(hv)) return IntrinsicResult.Null;
+			Value count = ctx.GetArg(1);
+			if (count.IsNull()) count = new Value(-1.0);
+			return new IntrinsicResult(Value.make_string(ReadFromFile(hv, (Int32)count.DoubleValue())));
 		};
 		_fhKeys.Add("read");
 
@@ -2342,8 +2486,9 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.SetNote("Change the current working directory.");
 		f.AffectsState = true;
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			String path = ctx.GetArg(0).ToString(null);
 			if (!FsSetDir(path)) return new IntrinsicResult(ErrorTypes.FileError("setdir: could not change directory to: " + path));
 			return IntrinsicResult.Null;
@@ -2356,8 +2501,9 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.SetNote("Change the current working directory.");
 		f.AffectsState = true;
-		f.AddParam("value", Value.emptyString);
+		f.AddParam("value", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			String path = ctx.GetArg(0).ToString(null);
 			if (!FsSetDir(path)) return new IntrinsicResult(ErrorTypes.FileError("curdir: could not change directory to: " + path));
 			return IntrinsicResult.Null;
@@ -2365,51 +2511,55 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("curdir=");
 
 		f = Intrinsic.Create("");
-		f.SetNote("Return a list of the names of the files and directories within the given directory.");
-		f.AddParam("path", Value.emptyString);
+		f.SetNote("Return a list of the names of the files and directories within the given directory (by default, the current one).");
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			return new IntrinsicResult(FsChildren(ctx.GetArg(0).ToString(null)));
+			return new IntrinsicResult(FsChildren(OptionalString(ctx.GetArg(0))));
 		};
 		_fmKeys.Add("children");
 
 		f = Intrinsic.Create("");
 		f.SetNote("Return just the file name from path (the part after the last slash).");
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			return new IntrinsicResult(Value.make_string(FsBasename(ctx.GetArg(0).ToString(null))));
 		};
 		_fmKeys.Add("name");
 
 		f = Intrinsic.Create("");
 		f.SetNote("Return the directory part of path.");
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			return new IntrinsicResult(Value.make_string(FsDirname(ctx.GetArg(0).ToString(null))));
 		};
 		_fmKeys.Add("parent");
 
 		f = Intrinsic.Create("");
 		f.SetNote("Join a directory path and a file name into one path.");
-		f.AddParam("parentPath", Value.emptyString);
-		f.AddParam("childName", Value.emptyString);
+		f.AddParam("parentPath", Value.Null);
+		f.AddParam("childName", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull() || ctx.GetArg(1).IsNull()) return NullPathError();
 			return new IntrinsicResult(Value.make_string(FsChild(ctx.GetArg(0).ToString(null), ctx.GetArg(1).ToString(null))));
 		};
 		_fmKeys.Add("child");
 
 		f = Intrinsic.Create("");
 		f.SetNote("Return 1 if a file or directory exists at path, else 0.");
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return new IntrinsicResult(Value.zero);
 			return new IntrinsicResult(new Value(FsExists(ctx.GetArg(0).ToString(null)) ? 1.0 : 0.0));
 		};
 		_fmKeys.Add("exists");
 
 		f = Intrinsic.Create("");
 		f.SetNote("Return a map with path, isDirectory, size, and date for the given file, or null if it does not exist.");
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
-			Value info = FsInfo(ctx.GetArg(0).ToString(null));
+			Value info = FsInfo(OptionalString(ctx.GetArg(0)));
 			return new IntrinsicResult(info.IsNull() ? Value.Null : info);
 		};
 		_fmKeys.Add("info");
@@ -2417,8 +2567,9 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.SetNote("Create a new directory.");
 		f.AffectsState = true;
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			String path = ctx.GetArg(0).ToString(null);
 			if (!FsMakeDir(path)) return new IntrinsicResult(ErrorTypes.FileError("makedir: could not create directory: " + path));
 			return IntrinsicResult.Null;
@@ -2426,11 +2577,12 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("makedir");
 
 		f = Intrinsic.Create("");
-		f.SetNote("Move or rename a file.");
+		f.SetNote("Move or rename a file.  If newPath is a directory, move it into there.");
 		f.AffectsState = true;
-		f.AddParam("oldPath", Value.emptyString);
-		f.AddParam("newPath", Value.emptyString);
+		f.AddParam("oldPath", Value.Null);
+		f.AddParam("newPath", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull() || ctx.GetArg(1).IsNull()) return NullPathError();
 			String oldPath = ctx.GetArg(0).ToString(null);
 			String newPath = ctx.GetArg(1).ToString(null);
 			if (!FsMove(oldPath, newPath)) return new IntrinsicResult(ErrorTypes.FileError("move: could not move " + oldPath + " to " + newPath));
@@ -2439,11 +2591,12 @@ public static class ShellIntrinsics {
 		_fmKeys.Add("move");
 
 		f = Intrinsic.Create("");
-		f.SetNote("Copy a file.");
+		f.SetNote("Copy a file.  If newPath is a directory, copy it into there.");
 		f.AffectsState = true;
-		f.AddParam("oldPath", Value.emptyString);
-		f.AddParam("newPath", Value.emptyString);
+		f.AddParam("oldPath", Value.Null);
+		f.AddParam("newPath", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull() || ctx.GetArg(1).IsNull()) return NullPathError();
 			String oldPath = ctx.GetArg(0).ToString(null);
 			String newPath = ctx.GetArg(1).ToString(null);
 			if (!FsCopy(oldPath, newPath)) return new IntrinsicResult(ErrorTypes.FileError("copy: could not copy " + oldPath + " to " + newPath));
@@ -2454,8 +2607,9 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.SetNote("Delete a file, or an empty directory.");
 		f.AffectsState = true;
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			String path = ctx.GetArg(0).ToString(null);
 			if (!FsDelete(path)) return new IntrinsicResult(ErrorTypes.FileError("delete: could not delete: " + path));
 			return IntrinsicResult.Null;
@@ -2464,8 +2618,9 @@ public static class ShellIntrinsics {
 
 		f = Intrinsic.Create("");
 		f.SetNote("Return the contents of a text file as a list of strings, one per line.");
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			Value v = FsReadLines(ctx.GetArg(0).ToString(null));
 			return new IntrinsicResult(v);
 		};
@@ -2474,9 +2629,11 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.SetNote("Write a list of strings to a text file, one per line, replacing any previous contents.");
 		f.AffectsState = true;
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.AddParam("lines", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
+			if (ctx.GetArg(1).IsNull()) return new IntrinsicResult(ErrorTypes.TypeError("list", Value.Null));
 			Value v = FsWriteLines(ctx.GetArg(0).ToString(null), ctx.GetArg(1));
 			return new IntrinsicResult(v);
 		};
@@ -2484,8 +2641,9 @@ public static class ShellIntrinsics {
 
 		f = Intrinsic.Create("");
 		f.SetNote("Return the contents of a file as a RawData object.");
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			return new IntrinsicResult(FsLoadRaw(ctx.GetArg(0).ToString(null)));
 		};
 		_fmKeys.Add("loadRaw");
@@ -2493,9 +2651,10 @@ public static class ShellIntrinsics {
 		f = Intrinsic.Create("");
 		f.SetNote("Write a RawData object to a file.");
 		f.AffectsState = true;
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.AddParam("data", Value.Null);
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			Value r = FsSaveRaw(ctx.GetArg(0).ToString(null), ctx.GetArg(1));
 			return new IntrinsicResult(r);
 		};
@@ -2503,13 +2662,16 @@ public static class ShellIntrinsics {
 
 		// open(path, mode) — return a FileHandle instance or an error
 		f = Intrinsic.Create("");
-		f.SetNote("Open a file in the given mode (r, w, a, or r+), returning a FileHandle.");
+		f.SetNote("Open a file in the given mode (r, r+, w, w+, a, or a+), returning a FileHandle.");
 		f.AffectsState = true;
-		f.AddParam("path", Value.emptyString);
+		f.AddParam("path", Value.Null);
 		f.AddParam("mode", Value.make_string("r+"));
 		f.Code = (Context ctx, IntrinsicResult partialResult) => {
+			if (ctx.GetArg(0).IsNull()) return NullPathError();
 			String path = ctx.GetArg(0).ToString(null);
-			String mode = ctx.GetArg(1).ToString(null);
+			String mode = OptionalString(ctx.GetArg(1));
+			if (mode == "") mode = "r+";
+			if (!IsValidFileMode(mode)) return new IntrinsicResult(ErrorTypes.FileError("open: invalid file mode: " + mode));
 			Value hv = MakeFileHandle(path, mode);
 			if (hv.IsNull()) return new IntrinsicResult(ErrorTypes.FileError("open: could not open: " + path));
 			Value instance = Value.make_map(4);

@@ -319,17 +319,17 @@ relative to the current working directory.
 | `file.curdir` | Return the current working directory. |
 | `file.setdir(path)` | Change the current working directory.  You can also write `file.curdir = path`. |
 | `file.makedir(path)` | Create a new directory. |
-| `file.children(path)` | Return a list of the names of the files and directories within the directory `path`. |
+| `file.children(path)` | Return a list of the names of the files and directories within the directory `path` (by default, the current directory). |
 | `file.name(path)` | Return just the file name from `path` (the part after the last slash). |
 | `file.parent(path)` | Return the directory part of `path`. |
 | `file.child(parentPath, childName)` | Join a directory path and a name. |
 | `file.exists(path)` | Return 1 if a file or directory exists at `path`, else 0. |
-| `file.info(path)` | Return a map with `path` (absolute), `isDirectory`, `size` (in bytes) and `date` (modification time), or `null` if there is no such file. |
-| `file.copy(oldPath, newPath)` | Copy a file. |
-| `file.move(oldPath, newPath)` | Move or rename a file. |
+| `file.info(path)` | Return a map with `path` (absolute), `isDirectory`, `size` (in bytes) and `date` (modification time), or `null` if there is no such file.  With no `path`, describes the current directory. |
+| `file.copy(oldPath, newPath)` | Copy a file.  If `newPath` is an existing directory, the copy goes inside it, under the original name.  Copying a file onto itself does nothing. |
+| `file.move(oldPath, newPath)` | Move or rename a file or directory.  If `newPath` is an existing directory, the file goes inside it, under its original name. |
 | `file.delete(path)` | Delete a file, or an empty directory. |
 | `file.readLines(path)` | Return the contents of a text file as a list of strings, one per line. |
-| `file.writeLines(path, lines)` | Write a list of strings to a text file, one per line, replacing any previous contents. |
+| `file.writeLines(path, lines)` | Write a list to a text file, one item per line, replacing any previous contents.  Items that are not strings are converted to strings. |
 | `file.loadRaw(path)` | Return the contents of a file as a `RawData` object. |
 | `file.saveRaw(path, data)` | Write a `RawData` object to a file. |
 | `file.open(path, mode="r+")` | Open a file, returning a `FileHandle`. |
@@ -337,6 +337,8 @@ relative to the current working directory.
 Functions that fail return an error value (see *What's New in MiniScript
 2.0*), so a failure on a line of its own stops the program with a message,
 while code like `lines = file.readLines(path)` can check for the error itself.
+Passing `null` for an argument is the same as leaving it out: it means the
+default if there is one, and is otherwise an error.
 
 The `mode` for `file.open` is one of:
 
@@ -345,7 +347,9 @@ The `mode` for `file.open` is one of:
 | `"r"` | Read only.  The file must already exist. |
 | `"w"` | Write only.  Creates the file, or empties it if it exists. |
 | `"a"` | Append: write only, adding to the end of the file. |
-| `"r+"` | Read and write, creating the file if needed (the default). |
+| `"r+"` | Read and write, creating the file if needed (the default).  May also be written `"rw+"`. |
+| `"w+"` | Read and write.  Creates the file, or empties it if it exists. |
+| `"a+"` | Read and append: writes always go to the end of the file. |
 
 A `FileHandle` has these methods:
 
@@ -353,8 +357,8 @@ A `FileHandle` has these methods:
 |---|---|
 | `write(data)` | Write a string to the file. |
 | `writeLine(data)` | Write a string, followed by a line break. |
-| `read(codePointCount=-1)` | Read up to `codePointCount` characters (Unicode code points) as a string; with no argument, read to the end of the file.  Never splits a character.  Since UTF-8 characters vary in size, `position` may advance by more than `codePointCount`.  (To read raw bytes, use `RawData`.) |
-| `readLine` | Read the next line, without its line break. |
+| `read(codePointCount=-1)` | Read up to `codePointCount` characters (Unicode code points) as a string; with no argument, read to the end of the file.  Never splits a character.  Since UTF-8 characters vary in size, `position` may advance by more than `codePointCount`.  (To read raw bytes, use `RawData`.)  Returns `null` if the file is open for writing only. |
+| `readLine` | Read the next line, without its line break (LF, CR, or CRLF).  Returns `null` at the end of the file. |
 | `atEnd` | Return 1 if the read position is at the end of the file. |
 | `position` | Return the current read/write position, in bytes from the start.  You can also assign to it: `f.position = 0`. |
 | `seek(pos)` | Move to the given position. |
@@ -377,7 +381,7 @@ binary files.  Create one with `new RawData` and set its size with
 | Member | Description |
 |---|---|
 | `len` | The size of the buffer, in bytes (assignable). |
-| `resize(bytes=32)` | Change the size of the buffer. |
+| `resize(bytes=32)` | Change the size of the buffer, keeping existing data.  A negative size is an error. |
 | `littleEndian` | Byte order for multi-byte values: 1 (the default) for little-endian, 0 for big-endian. |
 | `byte(offset)`, `setByte(offset, value)` | Unsigned 8-bit integer |
 | `sbyte(offset)`, `setSbyte(offset, value)` | Signed 8-bit integer |
